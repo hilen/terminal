@@ -11,13 +11,15 @@ use hilen::{
     system::{Clipboard, open_url},
     text::Font,
     ui::{
-        Button, Container, CursorIcon, KeyCombo, Keys, Label, NamedKey, Point, RunStyle, Setup, Size, Touch,
-        UIColor, UIEvents, UIManager, ViewCallbacks, ViewData, ViewFrame, ViewSubviews, ViewTouch, view,
+        Button, Container, CursorIcon, KeyCombo, Keys, Label, Modifiers, NamedKey, Point, Rect, RunStyle,
+        ScreenKeyboard, Setup, Size, Touch, UIColor, UIEvents, UIManager, ViewCallbacks, ViewData, ViewFrame,
+        ViewSubviews, ViewTouch, view,
     },
 };
 use log::{debug, info, warn};
 
 use crate::{
+    key_row::{KeyRow, ROW_HEIGHT, RowKey},
     keys,
     link::Link,
     palette::TerminalPalette,
@@ -115,17 +117,24 @@ pub struct TerminalView {
     line_buttons: Vec<LineButton>,
     /// 1 view for each of `line_buttons`.
     button_views: Vec<Weak<Button>>,
+    /// The height of the board, kept while the screen keyboard slides.
+    board_height: f32,
 
     #[init]
     /// Takes the touches and holds the rows.
-    board: Container,
+    board:   Container,
+    /// The keys a screen keyboard lacks, on top of it while it is up.
+    key_row: KeyRow,
     /// Never shown, the size of 1 cell is asked from it.
-    probe: Label,
+    probe:   Label,
 }
 
 impl Setup for TerminalView {
     fn setup(self: Weak<Self>) {
-        self.board.place().back();
+        self.board.place().custom(move |frame: &mut Rect| self.place_board(frame));
+        self.key_row.place().custom(move |frame: &mut Rect| self.place_keys(frame));
+        self.key_row.set_hidden(true);
+        self.key_row.tapped.val(move |key| self.row_key(key));
         self.board.enable_touch();
         self.board.touch().all.val(move |touch| self.touched(touch));
         self.board.touch().double_tap.val(self, move |touch| self.pick_word(touch));
@@ -164,6 +173,7 @@ impl Setup for TerminalView {
 impl ViewCallbacks for TerminalView {
     fn update(&mut self) {
         let view = weak_from_ref(self);
+        view.show_or_hide_keys();
         if view.board.size() != view.fitted {
             view.fit();
         }
@@ -183,6 +193,7 @@ impl TerminalView {
     pub fn set_style(mut self: Weak<Self>, style: TerminalStyle) {
         self.style = Some(style);
         self.set_color(style.palette.background);
+        self.key_row.set_style(&style);
         self.style_label(self.probe);
         for label in self.labels.clone() {
             self.style_label(label);
@@ -276,6 +287,81 @@ impl TerminalView {
     /// no field and no popup has them, and its shell runs.
     pub fn has_keys(&self) -> bool {
         self.board.is_selected() && !self.ended
+    }
+
+    /// The screen keyboard of a phone is up for this terminal, so the
+    /// keys of the row show.
+    fn keys_shown(&self) -> bool {
+        ScreenKeyboard::is_open_for(&*self.board)
+    }
+
+    fn show_or_hide_keys(self: Weak<Self>) {
+        let shown = self.keys_shown();
+        if self.key_row.is_hidden() != shown {
+            return;
+        }
+        debug!("the keys of the terminal are shown: {shown}");
+        self.key_row.set_hidden(!shown);
+        if !shown {
+            self.key_row.set_ctrl(false);
+        }
+    }
+
+    /// The board fills the view. With the screen keyboard up for it, it
+    /// ends above the keys of the row. It keeps its height while the
+    /// keyboard slides: every new height is a new screen for the shell.
+    fn place_board(mut self: Weak<Self>, frame: &mut Rect) {
+        // `size` of this view is the cell count of the screen.
+        let (width, full) = (self.width(), self.height());
+        let slides = ScreenKeyboard::top().is_none() || ScreenKeyboard::is_moving();
+        let height = if !self.keys_shown() {
+            full
+        } else if slides && self.board_height > 0.0 {
+            self.board_height.min(full)
+        } else {
+            (full - ScreenKeyboard::cover(&*self) - ROW_HEIGHT).max(0.0)
+        };
+        self.board_height = height;
+        *frame = (0.0, 0.0, width, height).into();
+    }
+
+    /// The keys ride on the screen keyboard.
+    fn place_keys(self: Weak<Self>, frame: &mut Rect) {
+        let top = self.height() - ScreenKeyboard::cover(&*self) - ROW_HEIGHT;
+        *frame = (0.0, top, self.width(), ROW_HEIGHT).into();
+    }
+
+    /// A tap on the screen of the shell brings the screen keyboard of a
+    /// phone up. A focus by code brings none, it would cover the screen
+    /// with no word from the user.
+    fn ask_for_keyboard(self: Weak<Self>) {
+        if self.ended || !ScreenKeyboard::on_this_device() || self.keys_shown() {
+            return;
+        }
+        debug!("the terminal asks for the screen keyboard");
+        ScreenKeyboard::open_for(&*self.board);
+    }
+
+    fn row_key(self: Weak<Self>, key: RowKey) {
+        match key {
+            RowKey::Named(key) => self.pressed_key(key),
+            RowKey::Ctrl => self.key_row.set_ctrl(!self.key_row.ctrl_lit()),
+            RowKey::Hide => {
+                debug!("the hide key of the terminal sends the screen keyboard away");
+                ScreenKeyboard::close();
+            }
+        }
+    }
+
+    /// The modifiers a key goes out with: the held ones, and Ctrl when its
+    /// key of the row is lit. That key is for 1 key, so this puts it out.
+    fn key_modifiers(self: Weak<Self>) -> Modifiers {
+        let mut modifiers = Keys::modifiers();
+        if self.key_row.ctrl_lit() {
+            modifiers |= Modifiers::CONTROL;
+            self.key_row.set_ctrl(false);
+        }
+        modifiers
     }
 
     /// A row of the screen: the mono font on a cell grid.
@@ -508,7 +594,7 @@ impl TerminalView {
         if !self.has_keys() {
             return;
         }
-        let Some(keys) = keys::typed(char, Keys::modifiers()) else {
+        let Some(keys) = keys::typed(char, self.key_modifiers()) else {
             return;
         };
         self.follow_the_shell();
@@ -520,7 +606,7 @@ impl TerminalView {
         if !self.has_keys() {
             return;
         }
-        let modifiers = Keys::modifiers();
+        let modifiers = self.key_modifiers();
         let Some(screen) = &mut self.screen else {
             return;
         };
@@ -601,6 +687,7 @@ impl TerminalView {
         let at = self.cell_at(touch.position);
         let mut pressed = self.pressed;
         let mut clicked = None;
+        let mut tapped = false;
         let Some(screen) = &mut self.screen else {
             return;
         };
@@ -615,11 +702,17 @@ impl TerminalView {
                 screen.select_to(at.0, at.1);
             }
         } else {
+            tapped = pressed.is_some();
             clicked = pressed.take().and_then(|(column, row)| screen.link_at(column, row));
         }
+        // A tap on a link opens the link and no keyboard.
+        let opens_keyboard = tapped && clicked.is_none();
         self.pressed = pressed;
         self.clicked = clicked;
         self.draw_soon();
+        if opens_keyboard {
+            self.ask_for_keyboard();
+        }
     }
 
     /// A click with no drag and no second click after it: its link opens

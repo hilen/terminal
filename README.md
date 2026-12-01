@@ -49,6 +49,17 @@ terminal = { git = "https://github.com/hilen/terminal", rev = "<full sha>" }
 - `TerminalStyle` holds a mono font, the bold font, the text size, the gap to the edge
   and a `TerminalPalette`. The default palette is Atelier Dune Light in the light theme
   and Bamboo in the dark one.
+- On a phone a tap on the terminal brings the screen keyboard up, with
+  `ScreenKeyboard::open_for` of hilen. A row of keys rides on top of it, the keys a
+  screen keyboard lacks: Esc, Tab, Ctrl and the 4 arrows, and at the right end a key
+  that sends the keyboard away. Ctrl counts for 1 key: a tap lights it, the next key
+  goes out with Ctrl, a letter of the keyboard or an arrow of the row, then it is off.
+  The row has the font and the colors of the `TerminalStyle`, a pressed key gets the
+  bright black of the palette and the lit Ctrl key is inverse. While the keyboard is up
+  the screen of the shell ends above the row, and the shell hears of its new size once,
+  when the keyboard stands still. A tap on a link opens the link and no keyboard, and
+  `focus` brings none either. The row is `src/key_row.rs`, its icons are Lucide files in
+  `src/icons`, built into the crate.
 - A click on a link opens it in the browser, with `open_url` of hilen, which works on
   every platform. A link is an `http` or `https` address a program printed, found by
   [linkify](https://github.com/robinst/linkify) in the whole line, so an address the

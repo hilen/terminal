@@ -6,6 +6,7 @@
 #![feature(specialization)]
 #![feature(arbitrary_self_types)]
 
+mod key_row;
 mod keys;
 mod link;
 mod palette;

@@ -8,23 +8,29 @@ use hilen::{
     dispatch::after,
     gm::{LossyConvert, color::CLEAR},
     refs::{Weak, weak_from_ref},
-    system::{Clipboard, open_url},
+    system::Clipboard,
     text::Font,
     ui::{
-        Button, Container, CursorIcon, KeyCombo, Keys, Label, Modifiers, NamedKey, Point, Rect, RunStyle,
-        ScreenKeyboard, Setup, Size, Touch, UIColor, UIEvents, UIManager, ViewCallbacks, ViewData, ViewFrame,
+        Button, Container, CursorIcon, KeyCombo, Keys, Label, Modifiers, NamedKey, Rect, RunStyle,
+        ScreenKeyboard, Setup, Size, UIColor, UIEvents, UIManager, ViewCallbacks, ViewData, ViewFrame,
         ViewSubviews, ViewTouch, view,
     },
 };
-use log::{debug, info, warn};
+use log::{debug, warn};
 
 use crate::{
     key_row::{KeyRow, ROW_HEIGHT, RowKey},
     keys,
     link::Link,
     palette::TerminalPalette,
-    screen::{Cells, Lines, Paint, Pick, Row, Screen},
+    screen::{Cells, Lines, Paint, Row, Screen},
 };
+
+mod pointer;
+#[cfg(feature = "ui-tests")]
+mod selection_test;
+
+use pointer::Spot;
 
 /// A screen is never smaller, a program cannot draw on less.
 const MIN_CELLS: Cells = Cells {
@@ -105,8 +111,9 @@ pub struct TerminalView {
     stale:        bool,
     /// The shell is over, no key goes out.
     ended:        bool,
-    /// The cell a press began on, a selection starts when it moves on.
-    pressed:      Option<(usize, usize)>,
+    /// The cell and the half of it a press began on. A selection starts
+    /// when the pointer leaves that half.
+    pressed:      Option<Spot>,
     /// The link a click with no drag let go on. It opens when no second
     /// click follows, a double click selects a word.
     clicked:      Option<Link>,
@@ -665,142 +672,6 @@ impl TerminalView {
         debug!("copying {} bytes of the terminal", text.len());
         if let Err(err) = Clipboard::set_text(text) {
             warn!("the selected text did not reach the clipboard: {err:#}");
-        }
-    }
-
-    /// The cell under a point of the board.
-    fn cell_at(&self, point: Point) -> (usize, usize) {
-        let cell = self.probe.cell_size();
-        let pad = self.pad();
-        let index = |at: f32, cell: f32| -> usize {
-            if cell <= 0.0 {
-                return 0;
-            }
-            ((at - pad) / cell).floor().max(0.0).lossy_convert()
-        };
-        (index(point.x, cell.width), index(point.y, cell.height))
-    }
-
-    /// A press and a drag select text, a plain click takes a selection
-    /// away and keeps the link under it for `open_clicked`.
-    fn touched(mut self: Weak<Self>, touch: Touch) {
-        let at = self.cell_at(touch.position);
-        let mut pressed = self.pressed;
-        let mut clicked = None;
-        let mut tapped = false;
-        let Some(screen) = &mut self.screen else {
-            return;
-        };
-        if touch.is_began() {
-            screen.clear_selection();
-            pressed = Some(at);
-        } else if touch.is_moved() {
-            if let Some(from) = pressed.take_if(|from| *from != at) {
-                screen.select_from(from.0, from.1, Pick::Cells);
-            }
-            if pressed.is_none() {
-                screen.select_to(at.0, at.1);
-            }
-        } else {
-            tapped = pressed.is_some();
-            clicked = pressed.take().and_then(|(column, row)| screen.link_at(column, row));
-        }
-        // A tap on a link opens the link and no keyboard.
-        let opens_keyboard = tapped && clicked.is_none();
-        self.pressed = pressed;
-        self.clicked = clicked;
-        self.draw_soon();
-        if opens_keyboard {
-            self.ask_for_keyboard();
-        }
-    }
-
-    /// A click with no drag and no second click after it: its link opens
-    /// in the browser, a place in a file goes to the owner.
-    fn open_clicked(mut self: Weak<Self>) {
-        let Some(link) = self.clicked.take() else {
-            return;
-        };
-        if link.place {
-            info!("the place {} of the terminal was clicked", link.url);
-            self.place_tapped.trigger(link.url);
-            return;
-        }
-        let url = link.url;
-        // The query of an address can hold a token, it stays out of the log.
-        let address = url.split(['?', '#']).next().unwrap_or_default();
-        info!("opening the link {address} of the terminal");
-        if let Err(err) = open_url(&url) {
-            warn!("the link {address} of the terminal did not open: {err:#}");
-        }
-    }
-
-    /// The pointer moved over the window. Over the cells the link under it
-    /// gets a line under it.
-    fn pointer_moved(self: Weak<Self>, point: Point) {
-        let frame = self.absolute_frame();
-        let cell =
-            (!self.is_hidden_in_tree() && frame.contains(point)).then(|| self.cell_at(point - frame.origin));
-        self.hover(cell);
-    }
-
-    fn hover(mut self: Weak<Self>, cell: Option<(usize, usize)>) {
-        let Some(screen) = &mut self.screen else {
-            return;
-        };
-        if screen.hover(cell) {
-            self.draw_soon();
-        }
-    }
-
-    /// A double click selects the word under it.
-    fn pick_word(mut self: Weak<Self>, touch: Touch) {
-        let (column, row) = self.cell_at(touch.position);
-        if let Some(screen) = &mut self.screen {
-            screen.select_from(column, row, Pick::Words);
-            self.draw_soon();
-        }
-    }
-
-    /// The wheel turned somewhere in the app. Over the terminal it moves
-    /// the view over what scrolled away, and inside a program that draws
-    /// the whole screen it is the arrow keys of that program.
-    fn wheeled(mut self: Weak<Self>, delta: Point) {
-        if self.is_hidden_in_tree() || !self.absolute_frame().contains(UIManager::cursor_position()) {
-            return;
-        }
-        let cell = self.probe.cell_size().height;
-        if cell <= 0.0 {
-            return;
-        }
-        self.wheel += delta.y;
-        let lines = (self.wheel / cell).trunc();
-        if lines == 0.0 {
-            return;
-        }
-        self.wheel -= lines * cell;
-        let lines: i32 = lines.lossy_convert();
-        let cell_at = self.cell_at(UIManager::cursor_position() - self.absolute_frame().origin);
-        let Some(screen) = &mut self.screen else {
-            return;
-        };
-        let (column, row) = cell_at;
-        let presses = usize::try_from(lines.unsigned_abs()).unwrap_or(1);
-        if let Some(report) = screen.wheel_report(lines > 0, column, row) {
-            self.send(report.repeat(presses));
-        } else if screen.wheel_as_arrows() {
-            let key = if lines > 0 {
-                NamedKey::ArrowUp
-            } else {
-                NamedKey::ArrowDown
-            };
-            let Some(code) = keys::named(key, Keys::modifiers(), screen.application_cursor()) else {
-                return;
-            };
-            self.send(code.repeat(presses));
-        } else if !screen.full_screen() {
-            screen.scroll(lines);
-            self.draw_soon();
         }
     }
 }

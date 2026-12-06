@@ -258,20 +258,23 @@ impl Screen {
         Point::new(Line(row.saturating_sub(offset)), Column(column))
     }
 
-    /// A press starts a selection at this cell of the view.
-    pub fn select_from(&mut self, column: usize, row: usize, pick: Pick) {
+    /// A press starts a selection at this cell of the view, on the `side`
+    /// of its middle the press was. A cell counts once the pointer is past
+    /// its middle, the way Alacritty selects.
+    pub fn select_from(&mut self, column: usize, row: usize, side: Side, pick: Pick) {
         let kind = match pick {
             Pick::Cells => SelectionType::Simple,
             Pick::Words => SelectionType::Semantic,
         };
-        self.term.selection = Some(Selection::new(kind, self.point(column, row), Side::Left));
+        self.term.selection = Some(Selection::new(kind, self.point(column, row), side));
     }
 
-    /// The pointer moved to this cell with the button held.
-    pub fn select_to(&mut self, column: usize, row: usize) {
+    /// The pointer moved to this cell with the button held, to the `side`
+    /// of its middle.
+    pub fn select_to(&mut self, column: usize, row: usize, side: Side) {
         let point = self.point(column, row);
         if let Some(selection) = &mut self.term.selection {
-            selection.update(point, Side::Right);
+            selection.update(point, side);
         }
     }
 
@@ -432,7 +435,11 @@ impl Screen {
                     through: cell.flags.contains(Flags::STRIKEOUT),
                 },
             };
-            maker.push(cell.c, cell.zerowidth().unwrap_or_default(), look);
+            // Alacritty keeps a tab in the cell it began in, so a copy has
+            // the tab. The label gives a tab no cell, and every char after
+            // it was drawn a cell left of its own, a selection with it.
+            let char = if cell.c == '\t' { ' ' } else { cell.c };
+            maker.push(char, cell.zerowidth().unwrap_or_default(), look);
         }
 
         rows.into_iter().map(RowMaker::done).collect()
@@ -523,6 +530,8 @@ impl RowMaker {
 
 #[cfg(test)]
 mod tests {
+    use alacritty_terminal::index::Side;
+
     use super::{Cells, Paint, Pick, Screen};
 
     fn screen() -> Screen {
@@ -574,6 +583,18 @@ mod tests {
         assert_eq!(row.spans.len(), 2);
         assert_eq!(row.spans[1].look.back, Paint::Indexed(2));
         assert_eq!(row.spans[1].range, 1..4);
+    }
+
+    // The failure this prevents: the tab of `ls` stayed in the row, the
+    // label gave it no cell, and the columns after it moved left.
+    #[test]
+    fn a_tab_is_a_space_on_its_cell() {
+        let mut screen = screen();
+        screen.feed(b"ab\tcd\x1b[?25l", no_color);
+        assert_eq!(screen.rows()[0].text, "ab      cd");
+        screen.select_from(0, 0, Side::Left, Pick::Cells);
+        screen.select_to(9, 0, Side::Right);
+        assert_eq!(screen.selected_text().as_deref(), Some("ab\tcd"));
     }
 
     #[test]
@@ -634,17 +655,28 @@ mod tests {
     fn a_drag_selects_cells_and_a_double_click_a_word() {
         let mut screen = screen();
         screen.feed(b"hello wide world\x1b[?25l", no_color);
-        screen.select_from(6, 0, Pick::Cells);
-        screen.select_to(9, 0);
+        screen.select_from(6, 0, Side::Left, Pick::Cells);
+        screen.select_to(9, 0, Side::Right);
         assert_eq!(screen.selected_text().as_deref(), Some("wide"));
         let row = &screen.rows()[0];
         let selected = row.spans.iter().find(|span| span.look.back == Paint::Foreground).unwrap();
         assert_eq!(&row.text[selected.range.clone()], "wide");
 
-        screen.select_from(12, 0, Pick::Words);
+        screen.select_from(12, 0, Side::Left, Pick::Words);
         assert_eq!(screen.selected_text().as_deref(), Some("world"));
         screen.clear_selection();
         assert_eq!(screen.selected_text(), None);
+    }
+
+    // The failure this prevents: a drag to the left lost the cell it began
+    // on and the cell under the pointer, `wide` came out as `id`.
+    #[test]
+    fn a_drag_to_the_left_keeps_both_of_its_end_cells() {
+        let mut screen = screen();
+        screen.feed(b"hello wide world\x1b[?25l", no_color);
+        screen.select_from(9, 0, Side::Right, Pick::Cells);
+        screen.select_to(6, 0, Side::Left);
+        assert_eq!(screen.selected_text().as_deref(), Some("wide"));
     }
 
     // The failure this prevents: an owner that reads the place of an error

@@ -72,10 +72,28 @@ terminal = { git = "https://github.com/hilen/terminal", rev = "<full sha>" }
   panic, is a link too: a path with a dot or a slash in it, a line number and maybe a
   column. A click on it fires `place_tapped` with that text, and the app finds the file,
   it does not open in the browser. codeloom opens it in its editor this way.
+- A drag selects the cells under it, in both directions. A cell counts once the
+  pointer is past its middle, the way Alacritty selects. A double click takes a word.
+  A tab a program printed stays in the cell it began in, so a copy has the tab, and
+  the label draws that cell as a space, so the columns of `ls` stay in their places.
 - Copy is Cmd C and paste Cmd V. A selection copies also after the shell or the program
   ended, paste needs one that runs. The engine also takes Ctrl for Cmd, and a shell needs
   Ctrl with a letter, so an app that binds Cmd keys checks `Keys::modifiers().meta()`
   while the terminal has the keys, `has_keys`.
+
+## Tests
+
+`cargo test` runs the unit tests. The UI tests drive a `TerminalView` with real
+touches, through the runner of hilen with all its flags:
+
+```sh
+cargo run --features ui-tests --bin terminal-ui-test -- --list
+cargo run --features ui-tests --bin terminal-ui-test -- --headless
+cargo run --features ui-tests --bin terminal-ui-test -- --test-name "Terminal selection" --shots /abs/dir
+```
+
+`--shots` saves a picture of every checked state. On a machine with no Rust, each
+command runs through `far`.
 
 ## The hilen pin
 

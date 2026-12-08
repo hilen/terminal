@@ -88,10 +88,12 @@ terminal = { git = "https://github.com/hilen/terminal", rev = "<full sha>" }
   pointer is past its middle, the way Alacritty selects. A double click takes a word.
   A tab a program printed stays in the cell it began in, so a copy has the tab, and
   the label draws that cell as a space, so the columns of `ls` stay in their places.
-- Copy is Cmd C and paste Cmd V. A selection copies also after the shell or the program
-  ended, paste needs one that runs. The engine also takes Ctrl for Cmd, and a shell needs
-  Ctrl with a letter, so an app that binds Cmd keys checks `Keys::modifiers().meta()`
-  while the terminal has the keys, `has_keys`.
+- Copy is Cmd C and paste Cmd V on Apple systems, Alt C and Alt V everywhere else,
+  `KeyCombo::app` of hilen. Ctrl with a letter stays a key of the shell. A selection
+  copies also after the shell or the program ended, paste needs one that runs. Both
+  are `Keymap::take` bindings: they keep the press, so the shell never gets it, and a
+  terminal that does not have the keys, `has_keys`, lets the press go on to the view
+  that has them.
 
 ## Tests
 

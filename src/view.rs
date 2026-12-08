@@ -168,19 +168,24 @@ impl Setup for TerminalView {
         UIEvents::pointer_moved().val(self, move |point| self.pointer_moved(point));
 
         let keymap = UIManager::keymap();
-        // The engine takes Ctrl for Cmd too, and in a terminal Ctrl with a
-        // letter is a key of the shell. So only Cmd pastes and copies.
-        keymap.add(self, KeyCombo::cmd('v'), move || {
-            if Keys::modifiers().meta() && self.has_keys() {
-                self.paste();
+        // Cmd on Apple systems and Alt elsewhere, in a terminal Ctrl with a
+        // letter is a key of the shell. A terminal without the keys lets
+        // the press go on, to the terminal or the field that has them.
+        keymap.take(self, KeyCombo::app('v'), move || {
+            if !self.has_keys() {
+                return false;
             }
+            self.paste();
+            true
         });
         // A selection copies also after the shell or the program ended,
         // like the output of a build.
-        keymap.add(self, KeyCombo::cmd('c'), move || {
-            if Keys::modifiers().meta() && self.board.is_selected() {
-                self.copy();
+        keymap.take(self, KeyCombo::app('c'), move || {
+            if !self.board.is_selected() {
+                return false;
             }
+            self.copy();
+            true
         });
     }
 }

@@ -3,6 +3,8 @@
 //! each row is 1 label on a cell grid with a color behind its cells. The
 //! keys go out as bytes through `keys`.
 
+use std::mem::take;
+
 use hilen::{
     Event,
     dispatch::after,
@@ -19,6 +21,8 @@ use hilen::{
 use log::{debug, warn};
 
 use crate::{
+    KeptScreen,
+    kept::copy_asked,
     key_row::{KeyRow, ROW_HEIGHT, RowKey},
     keys,
     link::Link,
@@ -26,6 +30,8 @@ use crate::{
     screen::{Cells, Lines, Paint, Row, Screen},
 };
 
+#[cfg(feature = "ui-tests")]
+mod kept_test;
 mod pointer;
 #[cfg(feature = "ui-tests")]
 mod selection_test;
@@ -102,6 +108,8 @@ pub struct TerminalView {
     screen:       Option<Screen>,
     /// What came in before the screen had a size.
     pending:      Vec<u8>,
+    /// How many bytes at the start of `pending` came through `feed_kept`.
+    pending_kept: usize,
     /// What the labels show, a row that did not change is not set again.
     shown:        Vec<Row>,
     labels:       Vec<Weak<Label>>,
@@ -211,31 +219,73 @@ impl TerminalView {
     }
 
     /// What the shell printed.
-    pub fn feed(mut self: Weak<Self>, bytes: &[u8]) {
+    pub fn feed(self: Weak<Self>, bytes: &[u8]) {
+        self.read(bytes, true);
+    }
+
+    /// What a shell printed before this view, like what a holder of the
+    /// shell kept, which a new stream of it starts with. A question in it
+    /// got its answer when it was asked, an answer now would reach the
+    /// shell as typed text. So nothing goes out and nothing reaches the
+    /// clipboard.
+    pub fn feed_kept(self: Weak<Self>, bytes: &[u8]) {
+        self.read(bytes, false);
+    }
+
+    fn read(mut self: Weak<Self>, bytes: &[u8], live: bool) {
         let Some(palette) = self.style.map(|style| style.palette) else {
-            self.pending.extend_from_slice(bytes);
+            self.wait(bytes, live);
             return;
         };
         let Some(screen) = &mut self.screen else {
-            self.pending.extend_from_slice(bytes);
+            self.wait(bytes, live);
             return;
         };
         let asked = screen.feed(bytes, |index| palette.asked(index));
-        if !asked.replies.is_empty() {
-            self.keys.trigger(asked.replies);
+        if live {
+            if !asked.replies.is_empty() {
+                self.keys.trigger(asked.replies);
+            }
+            copy_asked(asked.copied);
         }
-        if let Some(text) = asked.copied
-            && let Err(err) = Clipboard::set_text(text)
-        {
-            warn!("a text the shell copied did not reach the clipboard: {err:#}");
+        self.draw_soon();
+    }
+
+    /// Bytes that came before the screen had a size. Kept bytes come
+    /// first in a stream, so they are the start of what waits.
+    fn wait(mut self: Weak<Self>, bytes: &[u8], live: bool) {
+        self.pending.extend_from_slice(bytes);
+        if !live {
+            self.pending_kept = self.pending.len();
         }
+    }
+
+    /// Takes the screen out, for a shell that runs on while no view shows
+    /// it. None before the view had a size. The view starts an empty
+    /// screen after, as at its first size, and `resized` fires again.
+    pub fn take_screen(mut self: Weak<Self>) -> Option<KeptScreen> {
+        let screen = self.screen.take()?;
+        self.shown.clear();
+        self.fitted = Size::default();
+        Some(KeptScreen { screen })
+    }
+
+    /// Shows a screen another view had, with all it showed. When this view
+    /// fits another count of cells, the screen takes it and `resized`
+    /// fires, else nothing fires.
+    pub fn put_screen(mut self: Weak<Self>, kept: KeptScreen) {
+        self.screen = Some(kept.screen);
+        self.pending.clear();
+        self.pending_kept = 0;
+        self.shown.clear();
+        self.fitted = Size::default();
         self.draw_soon();
     }
 
     /// Buttons right after the text of printed lines, in the place of the
     /// ones before. An empty list takes them all away.
     pub fn set_line_buttons(mut self: Weak<Self>, buttons: Vec<LineButton>) {
-        for mut view in std::mem::take(&mut self.button_views) {
+        for mut view in take(&mut self.button_views) {
             view.remove_from_superview();
         }
         for (index, button) in buttons.iter().enumerate() {
@@ -259,6 +309,7 @@ impl TerminalView {
     pub fn reset(mut self: Weak<Self>) {
         self.set_line_buttons(Vec::new());
         self.pending.clear();
+        self.pending_kept = 0;
         let cell = self.probe.cell_size();
         if let Some(screen) = &mut self.screen {
             *screen = Screen::new(screen.size(), Self::cell_pixels(cell));
@@ -434,12 +485,18 @@ impl TerminalView {
                 self.screen = Some(Screen::new(cells, Self::cell_pixels(cell)));
                 debug!("a terminal of {} by {}", cells.columns, cells.lines);
                 self.resized.trigger(Self::terminal_size(cells, cell));
-                let pending = std::mem::take(&mut self.pending);
-                if !pending.is_empty() {
-                    self.feed(&pending);
+                let pending = take(&mut self.pending);
+                let (kept, live) = pending.split_at(take(&mut self.pending_kept).min(pending.len()));
+                if !kept.is_empty() {
+                    self.feed_kept(kept);
+                }
+                if !live.is_empty() {
+                    self.feed(live);
                 }
             }
-            Some(screen) if screen.size() == cells => return,
+            // A screen from `put_screen` has no rows on the new labels
+            // yet, so the draw below is needed also with no new size.
+            Some(screen) if screen.size() == cells => {}
             Some(screen) => {
                 screen.resize(cells, Self::cell_pixels(cell));
                 debug!("the terminal is {} by {} now", cells.columns, cells.lines);
@@ -494,7 +551,7 @@ impl TerminalView {
         let (Some(screen), Some(style)) = (&self.screen, self.style) else {
             return;
         };
-        let rows = screen.rows();
+        let mut rows = screen.rows();
         let on_link = screen.link_hovered();
         for (index, row) in rows.iter().enumerate() {
             let Some(label) = self.labels.get(index).copied() else {
@@ -505,6 +562,9 @@ impl TerminalView {
             }
             Self::draw_row(label, row, &style);
         }
+        // A row with no label yet is not shown, its label draws it once
+        // the view has a size.
+        rows.truncate(self.labels.len());
         self.shown = rows;
         self.place_buttons();
         if on_link != self.on_link {

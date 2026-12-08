@@ -9,6 +9,7 @@
 #[cfg(feature = "ui-tests")]
 use std::hint::black_box;
 
+mod kept;
 mod key_row;
 mod keys;
 mod link;
@@ -22,6 +23,7 @@ mod local;
 #[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
 mod shell;
 
+pub use kept::KeptScreen;
 #[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
 pub use local::LocalTerminal;
 pub use palette::TerminalPalette;

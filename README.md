@@ -20,6 +20,18 @@ terminal = { git = "https://github.com/hilen/terminal", rev = "<full sha>" }
   `resized` event fires when the screen gets a size, the first one too, and the shell
   has to hear of it. `reset` gives an empty screen of the same size, for a stream that
   starts again from its first byte. banda shows its shells on other machines this way.
+- `feed_kept` reads bytes a shell printed before the view, like what a holder of the
+  shell kept and a new stream starts with. A question in them got its answer when it
+  was asked, so no answer goes out and nothing reaches the clipboard. An answer sent
+  again reaches the shell as typed text, like `11;rgb:fefe/fbfb/ecec` for a color
+  question. Bytes that come before the view has a size wait, and keep their kind.
+- A shell can run on while no view shows it. `take_screen` takes the screen out of a
+  view as a `KeptScreen`, with what scrolled away and the modes of the program in it,
+  and `put_screen` shows it in the next view at once, with no build from the first
+  byte. `resized` fires only when the new view fits another count of cells. While no
+  view has it, the owner feeds it with `KeptScreen::feed`, which gives back the answers
+  for the shell, or with `KeptScreen::feed_kept`. banda keeps a terminal this way while
+  another tab is open.
 - `LocalTerminal` is a `TerminalView` with the login shell of this machine in it, made
   by `LocalShell`. `start(folder)` starts the shell in that folder once the view has a
   size. Dropping it closes the pty, which hangs the shell up, like a closed terminal
@@ -88,12 +100,13 @@ touches, through the runner of hilen with all its flags:
 
 ```sh
 cargo run --features ui-tests --bin terminal-ui-test -- --list
-cargo run --features ui-tests --bin terminal-ui-test -- --headless
+cargo run --features ui-tests --bin terminal-ui-test -- --headless --test-name "Terminal kept"
 cargo run --features ui-tests --bin terminal-ui-test -- --test-name "Terminal selection" --shots /abs/dir
 ```
 
-`--shots` saves a picture of every checked state. On a machine with no Rust, each
-command runs through `far`.
+The runner also holds the tests of hilen itself, so a run of the crate names its
+tests, `Terminal kept` and `Terminal selection`. `--shots` saves a picture of every
+checked state. On a machine with no Rust, each command runs through `far`.
 
 ## The hilen pin
 

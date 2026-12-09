@@ -107,7 +107,10 @@ cargo run --features ui-tests --bin terminal-ui-test -- --test-name "Terminal se
 ```
 
 The runner also holds the tests of hilen itself, so a run of the crate names its
-tests, `Terminal kept` and `Terminal selection`. `--shots` saves a picture of every
+tests, `Terminal kept`, `Terminal selection` and `Terminal heavy`. `Terminal heavy` runs
+`seq` with about 7.9 MB of output in a `LocalTerminal` and prints how long the parse
+alone takes next to the whole path from the pty to the last drawn row, the place to
+look when the drawing gets slower. `--shots` saves a picture of every
 checked state. On a machine with no Rust, each command runs through `far`.
 
 ## The hilen pin

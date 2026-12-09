@@ -37,7 +37,7 @@ pub struct LocalTerminal {
     shell:   Option<LocalShell>,
 
     #[init]
-    view: TerminalView,
+    pub(crate) view: TerminalView,
 }
 
 impl Setup for LocalTerminal {

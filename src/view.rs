@@ -30,6 +30,13 @@ use crate::{
     screen::{Cells, Lines, Paint, Row, Screen},
 };
 
+/// It runs a program in a `LocalTerminal`, a phone and a browser have no
+/// pty for one.
+#[cfg(all(
+    feature = "ui-tests",
+    not(any(target_os = "ios", target_os = "android", target_arch = "wasm32"))
+))]
+mod heavy_test;
 #[cfg(feature = "ui-tests")]
 mod kept_test;
 mod pointer;

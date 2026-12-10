@@ -57,6 +57,11 @@ impl LocalTerminal {
         self.view.set_style(style);
     }
 
+    /// See `TerminalView::set_copies_selection`.
+    pub fn set_copies_selection(self: Weak<Self>, copies: bool) {
+        self.view.set_copies_selection(copies);
+    }
+
     /// Starts the shell in `folder`, now or when the view gets its size.
     pub fn start(self: Weak<Self>, folder: &Path) {
         self.start_when_sized(Start {

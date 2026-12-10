@@ -88,12 +88,17 @@ terminal = { git = "https://github.com/hilen/terminal", rev = "<full sha>" }
   pointer is past its middle, the way Alacritty selects. A double click takes a word.
   A tab a program printed stays in the cell it began in, so a copy has the tab, and
   the label draws that cell as a space, so the columns of `ls` stay in their places.
-- Copy is Cmd C and paste Cmd V on Apple systems, Alt C and Alt V everywhere else,
-  `KeyCombo::app` of hilen. Ctrl with a letter stays a key of the shell. A selection
-  copies also after the shell or the program ended, paste needs one that runs. Both
-  are `Keymap::take` bindings: they keep the press, so the shell never gets it, and a
-  terminal that does not have the keys, `has_keys`, lets the press go on to the view
-  that has them.
+- Copy is Cmd C and paste Cmd V on Apple systems, where Ctrl with a letter stays a key
+  of the shell. On Windows and Linux Ctrl V and Ctrl Shift V paste, as in every other
+  app there, and Ctrl Shift C copies. Ctrl C stays the interrupt of the shell, also
+  over a selection. Alt C and Alt V, `KeyCombo::app` of hilen, work there too. The code
+  is `src/view/clipboard.rs`. A selection copies also after the shell or the program
+  ended, paste needs one that runs. All are `Keymap::take` bindings: they keep the
+  press, so the shell never gets it, and a terminal that does not have the keys,
+  `has_keys`, lets the press go on to the view that has them.
+- `set_copies_selection(true)` puts a selection on the clipboard the moment a drag or
+  a double click makes it, with no key, like `save_to_clipboard` of Alacritty. It is
+  off by default. term turns it on.
 
 ## Tests
 
@@ -107,7 +112,7 @@ cargo run --features ui-tests --bin terminal-ui-test -- --test-name "Terminal se
 ```
 
 The runner also holds the tests of hilen itself, so a run of the crate names its
-tests, `Terminal kept`, `Terminal selection` and `Terminal heavy`. `Terminal heavy` runs
+tests, `Terminal kept`, `Terminal selection`, `Terminal clipboard` and `Terminal heavy`. `Terminal heavy` runs
 `seq` with about 7.9 MB of output in a `LocalTerminal` and prints how long the parse
 alone takes next to the whole path from the pty to the last drawn row, the place to
 look when the drawing gets slower. `--shots` saves a picture of every

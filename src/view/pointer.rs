@@ -66,6 +66,7 @@ impl TerminalView {
         let mut pressed = self.pressed;
         let mut clicked = None;
         let mut tapped = false;
+        let mut selected = false;
         let Some(screen) = &mut self.screen else {
             return;
         };
@@ -89,6 +90,7 @@ impl TerminalView {
             clicked = pressed.take().and_then(|from| screen.link_at(from.column, from.row));
             if !tapped {
                 let chars = screen.selected_text().map_or(0, |text| text.chars().count());
+                selected = chars > 0;
                 self.log_point(&format!("a drag of {chars} chars ends"), touch.position, at);
             }
         }
@@ -99,6 +101,9 @@ impl TerminalView {
         self.draw_soon();
         if opens_keyboard {
             self.ask_for_keyboard();
+        }
+        if selected {
+            self.selection_made();
         }
     }
 
@@ -168,6 +173,7 @@ impl TerminalView {
         if let Some(screen) = &mut self.screen {
             screen.select_from(column, row, Side::Left, Pick::Words);
             self.draw_soon();
+            self.selection_made();
         }
     }
 

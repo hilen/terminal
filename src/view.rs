@@ -10,15 +10,14 @@ use hilen::{
     dispatch::after,
     gm::{LossyConvert, color::CLEAR},
     refs::{Weak, weak_from_ref},
-    system::Clipboard,
     text::Font,
     ui::{
-        Button, Container, CursorIcon, KeyCombo, Keys, Label, Modifiers, NamedKey, Rect, RunStyle,
-        ScreenKeyboard, Setup, Size, UIColor, UIEvents, UIManager, ViewCallbacks, ViewData, ViewFrame,
-        ViewSubviews, ViewTouch, view,
+        Button, Container, CursorIcon, Keys, Label, Modifiers, NamedKey, Rect, RunStyle, ScreenKeyboard,
+        Setup, Size, UIColor, UIEvents, UIManager, ViewCallbacks, ViewData, ViewFrame, ViewSubviews,
+        ViewTouch, view,
     },
 };
-use log::{debug, warn};
+use log::debug;
 
 use crate::{
     KeptScreen,
@@ -32,6 +31,9 @@ use crate::{
 
 /// It runs a program in a `LocalTerminal`, a phone and a browser have no
 /// pty for one.
+mod clipboard;
+#[cfg(feature = "ui-tests")]
+mod clipboard_test;
 #[cfg(all(
     feature = "ui-tests",
     not(any(target_os = "ios", target_os = "android", target_arch = "wasm32"))
@@ -43,6 +45,7 @@ mod pointer;
 #[cfg(feature = "ui-tests")]
 mod selection_test;
 
+use clipboard::SelectionCopy;
 use pointer::Spot;
 
 /// A screen is never smaller, a program cannot draw on less.
@@ -110,37 +113,39 @@ pub struct TerminalView {
     /// `src/main.rs:3:7`, with that text. The owner finds the file.
     pub place_tapped:       Event<String>,
 
-    style:        Option<TerminalStyle>,
+    style:          Option<TerminalStyle>,
     /// None until the view has a size.
-    screen:       Option<Screen>,
+    screen:         Option<Screen>,
     /// What came in before the screen had a size.
-    pending:      Vec<u8>,
+    pending:        Vec<u8>,
     /// How many bytes at the start of `pending` came through `feed_kept`.
-    pending_kept: usize,
+    pending_kept:   usize,
     /// What the labels show, a row that did not change is not set again.
-    shown:        Vec<Row>,
-    labels:       Vec<Weak<Label>>,
+    shown:          Vec<Row>,
+    labels:         Vec<Weak<Label>>,
     /// The size the cells were fitted into last.
-    fitted:       Size,
+    fitted:         Size,
     /// The screen changed and the labels are not made new yet.
-    stale:        bool,
+    stale:          bool,
     /// The shell is over, no key goes out.
-    ended:        bool,
+    ended:          bool,
     /// The cell and the half of it a press began on. A selection starts
     /// when the pointer leaves that half.
-    pressed:      Option<Spot>,
+    pressed:        Option<Spot>,
     /// The link a click with no drag let go on. It opens when no second
     /// click follows, a double click selects a word.
-    clicked:      Option<Link>,
+    clicked:        Option<Link>,
     /// A link is under the pointer, the board shows the hand.
-    on_link:      bool,
+    on_link:        bool,
     /// What the wheel turned and no line used up yet, in points.
-    wheel:        f32,
-    line_buttons: Vec<LineButton>,
+    wheel:          f32,
+    line_buttons:   Vec<LineButton>,
     /// 1 view for each of `line_buttons`.
-    button_views: Vec<Weak<Button>>,
+    button_views:   Vec<Weak<Button>>,
     /// The height of the board, kept while the screen keyboard slides.
-    board_height: f32,
+    board_height:   f32,
+    /// When a selection goes to the clipboard.
+    selection_copy: SelectionCopy,
 
     #[init]
     /// Takes the touches and holds the rows.
@@ -174,26 +179,7 @@ impl Setup for TerminalView {
         UIEvents::on_scroll().val(self, move |delta| self.wheeled(delta));
         UIEvents::pointer_moved().val(self, move |point| self.pointer_moved(point));
 
-        let keymap = UIManager::keymap();
-        // Cmd on Apple systems and Alt elsewhere, in a terminal Ctrl with a
-        // letter is a key of the shell. A terminal without the keys lets
-        // the press go on, to the terminal or the field that has them.
-        keymap.take(self, KeyCombo::app('v'), move || {
-            if !self.has_keys() {
-                return false;
-            }
-            self.paste();
-            true
-        });
-        // A selection copies also after the shell or the program ended,
-        // like the output of a build.
-        keymap.take(self, KeyCombo::app('c'), move || {
-            if !self.board.is_selected() {
-                return false;
-            }
-            self.copy();
-            true
-        });
+        self.bind_clipboard_keys();
     }
 }
 
@@ -717,33 +703,6 @@ impl TerminalView {
             screen.scroll_to_end();
             screen.clear_selection();
             self.draw_soon();
-        }
-    }
-
-    fn paste(self: Weak<Self>) {
-        let text = match Clipboard::get_text() {
-            Ok(text) => text,
-            Err(err) => {
-                warn!("the clipboard gave no text to paste: {err:#}");
-                return;
-            }
-        };
-        let Some(screen) = &self.screen else {
-            return;
-        };
-        debug!("pasting {} bytes into the terminal", text.len());
-        let keys = keys::pasted(&text, screen.bracketed_paste());
-        self.follow_the_shell();
-        self.send(keys);
-    }
-
-    fn copy(self: Weak<Self>) {
-        let Some(text) = self.screen.as_ref().and_then(Screen::selected_text) else {
-            return;
-        };
-        debug!("copying {} bytes of the terminal", text.len());
-        if let Err(err) = Clipboard::set_text(text) {
-            warn!("the selected text did not reach the clipboard: {err:#}");
         }
     }
 }

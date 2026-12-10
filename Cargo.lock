@@ -2082,7 +2082,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 [[package]]
 name = "hilen"
 version = "0.1.0"
-source = "git+https://github.com/hilen/hilen?rev=598e0e83893c1a6c5a7c72d36774503cfa065fbf#598e0e83893c1a6c5a7c72d36774503cfa065fbf"
+source = "git+https://github.com/hilen/hilen?rev=07b537d191be386971a8fefb22a7c0022603b795#07b537d191be386971a8fefb22a7c0022603b795"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -2192,7 +2192,7 @@ dependencies = [
 [[package]]
 name = "hilen-pixels"
 version = "0.1.0"
-source = "git+https://github.com/hilen/hilen?rev=598e0e83893c1a6c5a7c72d36774503cfa065fbf#598e0e83893c1a6c5a7c72d36774503cfa065fbf"
+source = "git+https://github.com/hilen/hilen?rev=07b537d191be386971a8fefb22a7c0022603b795#07b537d191be386971a8fefb22a7c0022603b795"
 dependencies = [
  "glam",
  "tiny-skia 0.12.0",
@@ -2201,7 +2201,7 @@ dependencies = [
 [[package]]
 name = "hilen-updater"
 version = "0.1.0"
-source = "git+https://github.com/hilen/hilen?rev=598e0e83893c1a6c5a7c72d36774503cfa065fbf#598e0e83893c1a6c5a7c72d36774503cfa065fbf"
+source = "git+https://github.com/hilen/hilen?rev=07b537d191be386971a8fefb22a7c0022603b795#07b537d191be386971a8fefb22a7c0022603b795"
 dependencies = [
  "anyhow",
  "ed25519-dalek",
@@ -2377,9 +2377,9 @@ dependencies = [
 
 [[package]]
 name = "hilen-winit"
-version = "0.30.18"
+version = "0.30.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17ca565bf3e24bd0eba54fd6a8c8e304b53d221c5549d95fc0932e04563496b5"
+checksum = "e20efe4dd4ba8b7241ac92d131d72b04b43aa61d2bd65ef84d4b21c93e6047cc"
 dependencies = [
  "ahash",
  "android-activity",
@@ -4232,7 +4232,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "plat"
 version = "0.10.0"
-source = "git+https://github.com/hilen/hilen?rev=598e0e83893c1a6c5a7c72d36774503cfa065fbf#598e0e83893c1a6c5a7c72d36774503cfa065fbf"
+source = "git+https://github.com/hilen/hilen?rev=07b537d191be386971a8fefb22a7c0022603b795#07b537d191be386971a8fefb22a7c0022603b795"
 dependencies = [
  "cfg_aliases",
 ]
@@ -4390,7 +4390,7 @@ dependencies = [
 [[package]]
 name = "project-proc"
 version = "0.1.0"
-source = "git+https://github.com/hilen/hilen?rev=598e0e83893c1a6c5a7c72d36774503cfa065fbf#598e0e83893c1a6c5a7c72d36774503cfa065fbf"
+source = "git+https://github.com/hilen/hilen?rev=07b537d191be386971a8fefb22a7c0022603b795#07b537d191be386971a8fefb22a7c0022603b795"
 dependencies = [
  "anyhow",
  "quote",
@@ -6310,7 +6310,7 @@ dependencies = [
 [[package]]
 name = "ui-proc"
 version = "0.1.0"
-source = "git+https://github.com/hilen/hilen?rev=598e0e83893c1a6c5a7c72d36774503cfa065fbf#598e0e83893c1a6c5a7c72d36774503cfa065fbf"
+source = "git+https://github.com/hilen/hilen?rev=07b537d191be386971a8fefb22a7c0022603b795#07b537d191be386971a8fefb22a7c0022603b795"
 dependencies = [
  "parking_lot",
  "quote",

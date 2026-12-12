@@ -10,9 +10,10 @@ hilen              = { git = "https://github.com/hilen/hilen", rev = "aad139d6a9
 linkify            = "0.12"
 log                = "0.4"
 # 0.9.0 of crates.io pulls nix 0.28, whose build script Rust will refuse in a
-# future release. wezterm main has nix 0.29 and no release since 2025-02-12.
-# Every app that uses this crate takes portable-pty from the same commit.
-portable-pty       = { git = "https://github.com/wezterm/wezterm", rev = "89e01990a5ad0b30e67d84d68b2fc4ad4eb71276" }
+# future release, and wezterm main has nix 0.29. The fork of it starts ConPTY
+# without the inherit cursor flag, which hangs a shell for a client with no
+# terminal. Every app that uses this crate takes portable-pty from the same commit.
+portable-pty       = { git = "https://github.com/VladasZ/wezterm", rev = "fabf67f7d1e5a6e588d48e89046b897654342a01" }
 
 [workspace.lints.clippy]
 all      = { level = "warn", priority = -1 }

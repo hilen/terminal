@@ -6,7 +6,7 @@ alacritty_terminal = { version = "0.26", default-features = false }
 anyhow             = "1.0"
 # Every app that uses this crate pins the same hilen commit, or Cargo builds
 # 2 copies of hilen and the views of this crate fit in none of its windows.
-hilen              = { git = "https://github.com/hilen/hilen", rev = "aad139d6a9474f035cb04c7e6815c0cdaee234ab" }
+hilen              = { git = "https://github.com/hilen/hilen", rev = "039afc3f566392ff5e1b94867f3a0c412f00cf9c" }
 linkify            = "0.12"
 log                = "0.4"
 # 0.9.0 of crates.io pulls nix 0.28, whose build script Rust will refuse in a

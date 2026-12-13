@@ -27,14 +27,17 @@ impl TerminalView {
     /// The cell under a point of the board.
     fn cell_at(&self, point: Point) -> (usize, usize) {
         let cell = self.probe.cell_size();
-        let pad = self.pad();
+        let origin = self.origin();
         let index = |at: f32, cell: f32| -> usize {
             if cell <= 0.0 {
                 return 0;
             }
-            ((at - pad) / cell).floor().max(0.0).lossy_convert()
+            (at / cell).floor().max(0.0).lossy_convert()
         };
-        (index(point.x, cell.width), index(point.y, cell.height))
+        (
+            index(point.x - origin.x, cell.width),
+            index(point.y - origin.y, cell.height),
+        )
     }
 
     /// The cell under a point of the board, and the side of its middle the
@@ -46,7 +49,7 @@ impl TerminalView {
         let columns = self.screen.as_ref().map_or(0, |screen| screen.size().columns);
         let past_middle = width > 0.0 && {
             let start: f32 = column.lossy_convert();
-            (point.x - self.pad()) / width - start > 0.5
+            (point.x - self.origin().x) / width - start > 0.5
         };
         let side = if past_middle || column >= columns {
             Side::Right
@@ -182,6 +185,9 @@ impl TerminalView {
     /// the whole screen it is the arrow keys of that program.
     pub(super) fn wheeled(mut self: Weak<Self>, delta: Point) {
         if self.is_hidden_in_tree() || !self.absolute_frame().contains(UIManager::cursor_position()) {
+            return;
+        }
+        if self.wheel_sideways(delta) {
             return;
         }
         let cell = self.probe.cell_size().height;

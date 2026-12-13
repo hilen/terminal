@@ -32,6 +32,13 @@ terminal = { git = "https://github.com/hilen/terminal", rev = "<full sha>" }
   view has it, the owner feeds it with `KeptScreen::feed`, which gives back the answers
   for the shell, or with `KeptScreen::feed_kept`. banda keeps a terminal this way while
   another tab is open.
+- `set_fixed_size(Some((columns, lines)))` keeps the screen at that count of cells,
+  whatever the size of the view, like a shell that runs at another size on another
+  machine. `resized` fires only when that count changes. The text shrinks until every
+  column fits the width, down to 9 points, and below that a sideways turn of the wheel,
+  or Shift with the wheel, moves the rows. A screen taller than the view shows its last
+  rows. `None` fits the screen to the view again. Remote Admin shows a support session
+  this way.
 - `LocalTerminal` is a `TerminalView` with the login shell of this machine in it, made
   by `LocalShell`. `start(folder)` starts the shell in that folder once the view has a
   size. Dropping it closes the pty, which hangs the shell up, like a closed terminal
@@ -112,7 +119,7 @@ cargo run --features ui-tests --bin terminal-ui-test -- --test-name "Terminal se
 ```
 
 The runner also holds the tests of hilen itself, so a run of the crate names its
-tests, `Terminal kept`, `Terminal selection`, `Terminal clipboard` and `Terminal heavy`. `Terminal heavy` runs
+tests, `Terminal kept`, `Terminal selection`, `Terminal clipboard`, `Terminal fixed` and `Terminal heavy`. `Terminal heavy` runs
 `seq` with about 7.9 MB of output in a `LocalTerminal` and prints how long the parse
 alone takes next to the whole path from the pty to the last drawn row, the place to
 look when the drawing gets slower. `--shots` saves a picture of every

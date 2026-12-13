@@ -34,6 +34,9 @@ use crate::{
 mod clipboard;
 #[cfg(feature = "ui-tests")]
 mod clipboard_test;
+mod fixed;
+#[cfg(feature = "ui-tests")]
+mod fixed_test;
 #[cfg(all(
     feature = "ui-tests",
     not(any(target_os = "ios", target_os = "android", target_arch = "wasm32"))
@@ -146,6 +149,13 @@ pub struct TerminalView {
     board_height:   f32,
     /// When a selection goes to the clipboard.
     selection_copy: SelectionCopy,
+    /// The cell count of a screen whose size comes from elsewhere, like a
+    /// shell of another machine. None fits the cells to the view.
+    fixed:          Option<Cells>,
+    /// The text size the cells of `fixed` are drawn in.
+    fixed_text:     f32,
+    /// How far a fixed screen wider than the view is moved left, in points.
+    shift:          f32,
 
     #[init]
     /// Takes the touches and holds the rows.
@@ -180,6 +190,11 @@ impl Setup for TerminalView {
         UIEvents::pointer_moved().val(self, move |point| self.pointer_moved(point));
 
         self.bind_clipboard_keys();
+    }
+
+    /// A fixed screen can be wider or taller than the view.
+    fn clips_to_bounds(&self) -> bool {
+        true
     }
 }
 
@@ -425,7 +440,7 @@ impl TerminalView {
         let Some(style) = self.style else {
             return;
         };
-        label.set_font(style.font).set_text_size(style.text_size).set_cell_grid(true);
+        label.set_font(style.font).set_text_size(self.text_size()).set_cell_grid(true);
     }
 
     fn pad(&self) -> f32 {
@@ -435,6 +450,9 @@ impl TerminalView {
     /// How many cells fit the view, and the size of 1 in points.
     fn cells(&self) -> (Cells, Size) {
         let cell = self.probe.cell_size();
+        if let Some(fixed) = self.fixed {
+            return (fixed, cell);
+        }
         let room = self.board.size();
         let pad = self.pad();
         let count = |room: f32, cell: f32| -> usize {
@@ -473,6 +491,7 @@ impl TerminalView {
     /// line, and the owner hears of the new screen for its shell.
     fn fit(mut self: Weak<Self>) {
         self.fitted = self.board.size();
+        self.fit_fixed_text();
         let (cells, cell) = self.cells();
         if cell.width <= 0.0 || self.style.is_none() || self.board.width() <= 0.0 {
             return;
@@ -520,11 +539,16 @@ impl TerminalView {
         // The text of a label starts a little inside it. The label starts
         // that much further left, so the cells start at the pad.
         let inset = self.probe.text_inset();
-        let pad = self.pad();
+        let origin = self.origin();
         let columns: f32 = cells.columns.lossy_convert();
-        let mut top = pad;
+        let mut top = origin.y;
         for label in &self.labels {
-            label.set_frame((pad - inset, top, columns * cell.width + inset * 2.0, cell.height));
+            label.set_frame((
+                origin.x - inset,
+                top,
+                columns * cell.width + inset * 2.0,
+                cell.height,
+            ));
             top += cell.height;
         }
     }
@@ -594,7 +618,7 @@ impl TerminalView {
             return;
         };
         let (_, cell) = self.cells();
-        let pad = self.pad();
+        let origin = self.origin();
         for (button, view) in self.line_buttons.iter().zip(&self.button_views) {
             let Some((row, column)) = screen.line_end(button.line) else {
                 view.set_hidden(true);
@@ -602,12 +626,12 @@ impl TerminalView {
             };
             let (row, column): (f32, f32) = (row.lossy_convert(), column.lossy_convert());
             let chars: f32 = button.title.chars().count().lossy_convert();
-            view.set_font(style.font).set_text_size(style.text_size);
+            view.set_font(style.font).set_text_size(self.text_size());
             self.paint_button(*view, button.color);
             let width = chars * cell.width;
             view.set_frame((
-                pad + (column + 1.0) * cell.width,
-                pad + row * cell.height,
+                origin.x + (column + 1.0) * cell.width,
+                origin.y + row * cell.height,
                 width,
                 cell.height,
             ));

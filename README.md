@@ -1,6 +1,6 @@
 # terminal
 
-A terminal for apps on [hilen](https://github.com/hilen/hilen): the screen of a shell
+A terminal for apps on [hilen](https://github.com/hilen/test-engine): the screen of a shell
 with its colors and its cursor, the keys, a selection with the mouse, copy and paste,
 the wheel over what scrolled away, and links that open in the browser. On a desktop it also starts the login shell of
 the user in a pty, or runs another program there. `vim`, `htop` and `ssh` work in it.

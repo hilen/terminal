@@ -1,0 +1,27 @@
+import std.text
+
+test detached_session {
+    screen = terminal.new(80, 24)
+    esc = letter(27)
+    screen.feed_kept("prompt{esc}[6n".bytes)
+    expect(Text.from_bytes(screen.feed("{esc}[6n".bytes))? == "{esc}[1;7R")
+    expect(screen.line(0) == "prompt")
+    screen.feed_kept("{esc}[?1;1049h".bytes)
+    expect(Text.from_bytes(screen.key("ArrowUp", terminal.Modifiers {}))? == "{esc}OA")
+    screen.resize(60, 12)
+    screen.feed_kept("{esc}[?1049l".bytes)
+    expect(screen.selected(0, 0, 5, 0) == "prompt")
+}
+
+test wheel_and_selection {
+    t = terminal.new(6, 2)
+    e = letter(27)
+    t.feed_kept("one three".bytes)
+    expect(t.word_at(0, 1) == "three")
+    t.feed_kept("{e}[?1049;1h".bytes)
+    expect(Text.from_bytes(t.wheel(true, 1, 0))? == "{e}OA")
+    t.feed_kept("{e}[?1007l{e}[?1006;1000h".bytes)
+    expect(Text.from_bytes(t.wheel(false, 1, 0))? == "{e}[<65;2;1M")
+    t.feed_kept("{e}[?1049l".bytes)
+    expect(t.cell(0, 0).text == "o")
+}

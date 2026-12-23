@@ -1,0 +1,132 @@
+import std.file
+import std.text
+
+test vim_insert {
+    t = new(60, 12)
+    t.feed_kept(read_bytes("tests/vim.rec")?)
+    expect(t.alternate and t.application and t.bracketed)
+    expect(t.line(0) == "Banda terminal")
+    expect(t.line(11).contains("-- INSERT --"))
+    expect(t.grid.x == 13 and t.grid.y == 0 and t.visible)
+}
+
+test htop_meters {
+    t = new(60, 12)
+    t.feed_kept(read_bytes("tests/htop.rec")?)
+    expect(t.alternate and not t.visible and t.mouse == 1000 and t.sgr_mouse)
+    expect(t.line(6).contains("Load average:"))
+    expect(t.line(10).contains("PID USER"))
+    expect(t.line(11).starts_with("F1Help"))
+    expect(t.cell(2, 11).style.bg == 6)
+}
+
+test chunked_unicode {
+    t = new(8, 2)
+    for b in "a中é🙂".bytes {
+        t.feed_kept([b])
+    }
+    expect(t.grid.x == 6)
+    expect(t.cell(2, 0).width == 0)
+    expect(t.cell(3, 0).text == "é")
+    expect(t.selected(5, 0, 2, 0) == "中é🙂")
+    t.feed_kept([U8(240) U8(65)])
+    expect(t.line(0) == "a中é🙂�A")
+}
+
+test wrapped_history {
+    t = new(4, 2)
+    t.limit = 2
+    cr = letter(13)
+    t.feed_kept("abcdefgh{cr}\nnext".bytes)
+    t.scroll(1)
+    expect(t.selected(3, 1, 0, 0) == "abcdefgh")
+    t.feed_kept("{cr}\nlast".bytes)
+    expect(t.offset == 2 and t.line(0) == "abcd")
+    t.feed_kept("{cr}\ndone".bytes)
+    expect(t.line(0) == "efgh")
+    t.feed_kept("{letter(27)}[3J".bytes)
+    expect(t.offset == 0 and t.history.count == 0)
+}
+
+test colors_and_erase {
+    t = new(6, 2)
+    e = letter(27)
+    t.feed_kept("{e}[1;3;4;7;38;5;202;48;2;1;2;3mA{e}[K{e}[0mB".bytes)
+    style = t.cell(0, 0).style
+    expect(style.fg == 202 and style.bg == 16843267)
+    expect(style.bold and style.italic and style.underline and style.inverse)
+    expect(t.cell(1, 0).style.fg == -1)
+    expect(t.cell(2, 0).style.bg == style.bg)
+}
+
+test scrolling_region {
+    t = new(8, 4)
+    e = letter(27)
+    t.feed_kept("top{e}[4;1Hbottom{e}[2;3r{e}[?6hfirst{e}Esecond{e}Ethird".bytes)
+    expect(t.line(0) == "top" and t.line(3) == "bottom")
+    expect(t.line(1) == "second" and t.line(2) == "third")
+    expect(t.history.count == 0)
+    expect(Text.from_bytes(t.feed("{e}[6n".bytes))? == "{e}[2;6R")
+    t.feed_kept("{e}[H{e}M".bytes)
+    expect(t.line(1) == "" and t.line(2) == "second")
+}
+
+test editing {
+    t = new(8, 3)
+    e = letter(27)
+    t.feed_kept("axcd{e}[3D{e}[P{e}[4hb{e}[4l{e}7{e}[2;1Hline{e}8{e}[X".bytes)
+    expect(t.line(0) == "ab d")
+    t.feed_kept("{e}[L".bytes)
+    expect(t.line(1) == "ab d")
+    t.feed_kept("{e}[M".bytes)
+    expect(t.line(1) == "line")
+}
+
+test streamed_replies {
+    t = new(9, 3)
+    e = letter(27)
+    t.feed_kept("{e}]2;会話{e}".bytes)
+    answer = t.feed("\\A{e}[6n{e}[5n{e}]11;?{letter(7)}".bytes)
+    expect(t.title == "会話")
+    expect(Text.from_bytes(answer)? == "{e}[1;2R{e}[0n{e}]11;rgb:0000/0000/0000{e}\\")
+    t.feed_kept("{e}Pignored{e}\\{e}(0lqk{e}(B".bytes)
+    expect(t.line(0) == "A┌─┐")
+}
+
+test input_modes {
+    t = new(20, 5)
+    e = letter(27)
+    ctrl = Modifiers { ctrl: true }
+    expect(t.key("c", ctrl)[0] == 3)
+    expect(t.key(" ", ctrl)[0] == 0)
+    expect(Text.from_bytes(t.key("ArrowLeft", ctrl))? == "{e}[1;5D")
+    expect(Text.from_bytes(t.key("F12", Modifiers {}))? == "{e}[24~")
+    t.feed_kept("{e}[?1002;1006;1004;2004h".bytes)
+    expect(Text.from_bytes(t.mouse_event(0, 3, 2, false, true, ctrl))? == "{e}[<48;4;3M")
+    expect(Text.from_bytes(t.focus_event(false))? == "{e}[O")
+    expect(Text.from_bytes(t.paste("a\nb"))? == "{e}[200~a{letter(13)}b{e}[201~")
+}
+
+test resize_reflows_primary {
+    t = new(8, 3)
+    t.feed_kept("abcdefghij".bytes)
+    t.resize(4, 2)
+    expect(t.line(0) == "efgh" and t.line(1) == "ij")
+    expect(t.history.count == 1 and t.grid.x == 2)
+    t.resize(10, 4)
+    expect(t.line(0) == "abcdefghij")
+    t.feed_kept("k".bytes)
+    expect(t.line(1) == "k")
+    t.resize(6, 3)
+    expect(t.selected(0, 0, 5, 1) == "abcdefghijk")
+}
+
+test resize_in_alternate {
+    t = new(8, 3)
+    e = letter(27)
+    t.feed_kept("abcdefg{e}[?1049h123".bytes)
+    t.resize(4, 2)
+    expect(t.line(0) == "123")
+    t.feed_kept("{e}[?1049l!".bytes)
+    expect(t.line(0) == "abcd" and t.line(1) == "efg!")
+}

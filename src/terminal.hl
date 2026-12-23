@@ -1,0 +1,197 @@
+import std.text
+
+Terminal {
+    columns: I64 = 1
+    height: I64 = 1
+    grid: Buffer = Buffer {}
+    other: Buffer = Buffer {}
+    history: [Row] = []
+    limit: I64 = 10000
+    offset: I64 = 0
+    alternate: Bool = false
+    visible: Bool = true
+    application: Bool = false
+    keypad: Bool = false
+    bracketed: Bool = false
+    focus: Bool = false
+    mouse: I64 = 0
+    sgr_mouse: Bool = false
+    alternate_scroll: Bool = true
+    origin: Bool = false
+    wrap: Bool = true
+    inserting: Bool = false
+    newline: Bool = false
+    reverse: Bool = false
+    shape: I64 = 0
+    title: Text = ""
+    foreground: Text = "ffff/ffff/ffff"
+    background: Text = "0000/0000/0000"
+    bells: I64 = 0
+    graphics: Bool = false
+    phase: Text = ""
+    sequence: Text = ""
+    partial: [U8] = []
+    needed: I64 = 0
+    reply: Text = ""
+    previous: Text = ""
+    tabs: [Bool] = []
+}
+
+new(columns: I64, height: I64) {
+    term = Terminal {}
+    term.resize(columns, height)
+    term
+}
+
+Terminal {
+    resize(width: I64, lines: I64) {
+        columns = bound(width, 1, 4096)
+        height = bound(lines, 1, 4096)
+        while tabs.count < columns {
+            tabs.append(tabs.count % 8 == 0)
+        }
+        active = alternate
+        if active {
+            switch_screen(false, false)
+        }
+        if grid.rows.count == 0 {
+            grid.resize(columns, height)
+        } else {
+            reflow()
+        }
+        other.resize(columns, height)
+        if active {
+            switch_screen(true, false)
+        }
+    }
+
+    switch_screen(on: Bool, clear: Bool) {
+        if alternate == on {
+            return
+        }
+        temp = grid.clone()
+        grid = other.clone()
+        other = temp
+        alternate = on
+        offset = 0
+        if on and clear {
+            grid = Buffer {}
+            grid.resize(columns, height)
+        }
+    }
+
+    scroll(delta: I64) {
+        if not alternate {
+            offset = bound(offset + delta, 0, history.count)
+        }
+    }
+
+    scroll_rows(first: I64, last: I64, amount: I64) {
+        if amount > 0 {
+            for i = 0..amount {
+                if first == 0 and not alternate and limit > 0 {
+                    history.append(grid.rows[0].clone())
+                    if history.count > limit {
+                        history.remove(0)
+                    }
+                    if offset > 0 {
+                        scroll(1)
+                    }
+                }
+                grid.rows.remove(first)
+                grid.rows.insert(last, blank(columns, grid.style.bg))
+            }
+        } else {
+            for i = 0..(0 - amount) {
+                grid.rows.remove(last)
+                grid.rows.insert(first, blank(columns, grid.style.bg))
+            }
+        }
+    }
+
+    advance(direction: I64) {
+        grid.pending = false
+        if (direction == 1 and grid.y == grid.bottom) or (direction == -1 and grid.y == grid.top) {
+            scroll_rows(grid.top, grid.bottom, direction)
+        } else {
+            grid.y = bound(grid.y + direction, 0, height - 1)
+        }
+    }
+
+    cell(x: I64, y: I64) {
+        col = bound(x, 0, columns - 1)
+        row = bound(y, 0, height - 1) - offset
+        if row < 0 {
+            return history[history.count + row].cells[col].clone()
+        }
+        grid.rows[row].cells[col].clone()
+    }
+
+    line(y: I64) = selected(0, y, columns - 1, y)
+
+    selected(x1: I64, y1: I64, x2: I64, y2: I64) {
+        start = bound(y1, 0, height - 1) * columns + bound(x1, 0, columns - 1)
+        end = bound(y2, 0, height - 1) * columns + bound(x2, 0, columns - 1)
+        if start > end {
+            tmp = start
+            start = end
+            end = tmp
+        }
+        text = ""
+        for y = start / columns..=(end / columns) {
+            left = bound(start - y * columns, 0, columns - 1)
+            right = bound(end - y * columns + 1, 1, columns)
+            last = y == end / columns
+            if y < offset {
+                idx = history.count + y - offset
+                soft = history[idx].wrapped
+                text += history[idx].text_range(left, right, last or not soft)
+                if not last and not soft {
+                    text += "\n"
+                }
+            } else {
+                soft = grid.rows[y - offset].wrapped
+                text += grid.rows[y - offset].text_range(left, right, last or not soft)
+                if not last and not soft {
+                    text += "\n"
+                }
+            }
+        }
+        text
+    }
+}
+
+Terminal {
+    wrapped_at(y: I64) {
+        if y < offset {
+            return history[history.count + y - offset].wrapped
+        }
+        grid.rows[y - offset].wrapped
+    }
+
+    word_cell(index: I64) {
+        value = cell(index % columns, index / columns)
+        value.width == 0 or (not value.text.is_whitespace and not ".,;:()[]<>/".contains(value.text))
+    }
+
+    word_at(x: I64, y: I64) {
+        left = bound(y, 0, height - 1) * columns + bound(x, 0, columns - 1)
+        if not word_cell(left) {
+            return cell(x, y).text
+        }
+        right = left
+        while left > 0 and word_cell(left - 1) {
+            if left % columns == 0 and not wrapped_at(left / columns - 1) {
+                break
+            }
+            left--
+        }
+        while right + 1 < columns * height and word_cell(right + 1) {
+            if (right + 1) % columns == 0 and not wrapped_at(right / columns) {
+                break
+            }
+            right++
+        }
+        selected(left % columns, left / columns, right % columns, right / columns)
+    }
+}

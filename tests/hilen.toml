@@ -1,0 +1,5 @@
+[package]
+name = "reader"
+
+[dependencies]
+terminal = { path = ".." }

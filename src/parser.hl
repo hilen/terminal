@@ -1,0 +1,211 @@
+import std.text
+
+glyph_width(ch: Text) {
+    if ch.size == 1 {
+        return 1
+    }
+    display_width(ch.clone()) {
+        Ok(w) {
+            return w
+        }
+        Err(reason) {
+            return 1
+        }
+    }
+}
+
+Terminal {
+    feed(bytes: [U8]) {
+        reply = ""
+        for byte in bytes {
+            consume(I64(byte))
+        }
+        reply.bytes
+    }
+
+    feed_kept(bytes: [U8]) {
+        feed(bytes)
+        reply = ""
+    }
+
+    consume(code: I64) {
+        if needed > 0 {
+            if 128 <= code < 192 {
+                partial.append(U8(code))
+                needed--
+                if needed == 0 {
+                    Text.from_bytes(partial.clone()) {
+                        Ok(ch) {
+                            accept(ch)
+                        }
+                        Err(reason) {
+                            accept("�")
+                        }
+                    }
+                    partial = []
+                }
+                return
+            }
+            needed = 0
+            partial = []
+            accept("�")
+        }
+        if code < 128 {
+            control_or_print(code)
+        } else if 194 <= code <= 244 {
+            partial.append(U8(code))
+            needed = 1
+            if code >= 224 {
+                needed++
+            }
+            if code >= 240 {
+                needed++
+            }
+        } else {
+            accept("�")
+        }
+    }
+
+    accept(ch: Text) {
+        if phase == "" {
+            width = glyph_width(ch)
+            put(ch, width)
+        } else if phase == "osc" and sequence.size < 4096 {
+            sequence += ch
+        }
+    }
+
+    finish_string {
+        if phase == "osc" or phase == "osc_end" {
+            if sequence.starts_with("0;") or sequence.starts_with("2;") {
+                title = ""
+                if sequence.size > 2 {
+                    title = sequence.part(2, sequence.size - 1).clone()
+                }
+            } else if sequence == "10;?" or sequence == "11;?" {
+                color = foreground.clone()
+                if sequence == "11;?" {
+                    color = background.clone()
+                }
+                channel = sequence.part(0, 1)
+                reply += "{letter(27)}]{channel};rgb:{color}{letter(27)}\\"
+            }
+        }
+        sequence = ""
+        phase = ""
+    }
+
+    tab(direction: I64) {
+        grid.pending = false
+        while 0 <= grid.x + direction < columns {
+            grid.x += direction
+            if tabs[grid.x] {
+                break
+            }
+        }
+    }
+
+    control_or_print(code: I64) {
+        if code == 24 or code == 26 {
+            phase = ""
+            sequence = ""
+            return
+        }
+        if phase == "osc_end" or phase == "skip_end" {
+            if code == 92 {
+                finish_string()
+                return
+            }
+            phase = "esc"
+            sequence = ""
+        }
+        if phase == "osc" or phase == "skip" {
+            if code == 7 {
+                finish_string()
+            } else if code == 27 {
+                phase += "_end"
+            } else if code >= 32 {
+                accept(letter(code))
+            }
+            return
+        }
+        if code == 27 {
+            phase = "esc"
+            sequence = ""
+        } else if code == 7 {
+            bells++
+        } else if code == 8 {
+            grid.x = bound(grid.x - 1, 0, columns - 1)
+            grid.pending = false
+        } else if code == 9 {
+            tab(1)
+        } else if 10 <= code <= 12 {
+            advance(1)
+            if newline {
+                grid.x = 0
+            }
+        } else if code == 13 {
+            grid.x = 0
+            grid.pending = false
+        } else if code == 14 or code == 15 {
+            graphics = code == 14
+        } else if 32 <= code < 127 {
+            ch = letter(code)
+            if phase == "esc" {
+                escape(ch)
+            } else if phase == "charset" {
+                graphics = ch == "0"
+                phase = ""
+            } else if phase == "ignore" {
+                phase = ""
+            } else if phase == "csi" {
+                if code >= 64 {
+                    if sequence.size <= 256 {
+                        dispatch(ch, sequence.clone())
+                    }
+                    sequence = ""
+                    phase = ""
+                } else if sequence.size <= 256 {
+                    sequence += ch
+                }
+            } else if graphics and 96 <= code <= 126 {
+                symbols = "◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·".characters
+                put(symbols[code - 96], 1)
+            } else {
+                put(ch, 1)
+            }
+        }
+    }
+
+    escape(ch: Text) {
+        phase = ""
+        if ch == "[" {
+            phase = "csi"
+        } else if ch == "]" {
+            phase = "osc"
+        } else if "P_^X".contains(ch) {
+            phase = "skip"
+        } else if ch == "(" {
+            phase = "charset"
+        } else if ")*+%#".contains(ch) {
+            phase = "ignore"
+        } else if ch == "7" {
+            grid.save()
+        } else if ch == "8" {
+            grid.restore()
+        } else if ch == "M" {
+            advance(-1)
+        } else if ch == "D" or ch == "E" {
+            advance(1)
+            if ch == "E" {
+                grid.x = 0
+            }
+        } else if ch == "H" {
+            tabs[grid.x] = true
+        } else if ch == "=" or ch == ">" {
+            keypad = ch == "="
+        } else if ch == "c" {
+            reset()
+        }
+    }
+}

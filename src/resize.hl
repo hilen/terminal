@@ -1,0 +1,109 @@
+Reflow {
+    width: I64
+    rows: [Row] = []
+    used: I64 = 0
+    cursor_row: I64 = 0
+    cursor_col: I64 = 0
+    continuation: Bool = false
+}
+
+Row {
+    content_end {
+        end = cells.count
+        while end > 0 and cells[end - 1].text == " " and cells[end - 1].style.bg == -1 {
+            end--
+        }
+        end
+    }
+}
+
+Reflow {
+    next_row(soft: Bool) {
+        if soft {
+            rows[rows.count - 1].wrapped = true
+        }
+        rows.append(blank(width, -1))
+        used = 0
+    }
+
+    add(row: Row, cursor: I64) {
+        if not continuation {
+            next_row(false)
+        }
+        continuation = row.wrapped
+        end = row.content_end
+        if continuation {
+            end = row.cells.count
+        }
+        if cursor > end {
+            end = cursor
+        }
+        for x = 0..end {
+            size = row.cells[x].width
+            if size == 0 {
+                continue
+            }
+            if used + size > width and used > 0 {
+                next_row(true)
+            }
+            if x == cursor {
+                cursor_row = rows.count - 1
+                cursor_col = used
+            }
+            idx = rows.count - 1
+            rows[idx].cells[used] = row.cells[x].clone()
+            if size == 2 and width > 1 {
+                rows[idx].cells[used + 1] = row.cells[x + 1].clone()
+            } else if size == 2 {
+                rows[idx].cells[used].width = 1
+                size = 1
+            }
+            if size == 2 and cursor == x + 1 {
+                cursor_row = idx
+                cursor_col = used + 1
+            }
+            used += size
+        }
+        if cursor == end {
+            cursor_row = rows.count - 1
+            cursor_col = used
+        }
+    }
+}
+
+Terminal {
+    reflow {
+        layout = Reflow { width: columns }
+        for row in history {
+            layout.add(row, -1)
+        }
+        for i = 0..grid.rows.count {
+            cursor = -1
+            if i == grid.y {
+                cursor = grid.x
+                if grid.pending {
+                    cursor++
+                }
+            }
+            layout.add(grid.rows[i], cursor)
+        }
+        end = layout.rows.count
+        while end > height and end > layout.cursor_row + 1 and layout.rows[end - 1].content_end == 0 {
+            end--
+        }
+        start = bound(end - height, 0, layout.cursor_row)
+        history = []
+        for i = bound(start - limit, 0, start)..start {
+            history.append(layout.rows[i].clone())
+        }
+        offset = bound(offset, 0, history.count)
+        grid.rows = []
+        for i = start..bound(start + height, start, end) {
+            grid.rows.append(layout.rows[i].clone())
+        }
+        grid.y = layout.cursor_row - start
+        grid.x = layout.cursor_col
+        grid.resize(columns, height)
+        grid.pending = layout.cursor_col == columns and wrap
+    }
+}

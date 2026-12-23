@@ -1,0 +1,174 @@
+import std.text
+
+Modifiers {
+    shift: Bool = false
+    alt: Bool = false
+    ctrl: Bool = false
+    meta: Bool = false
+}
+
+Modifiers {
+    number {
+        result = 1
+        if shift {
+            result++
+        }
+        if alt {
+            result += 2
+        }
+        if ctrl {
+            result += 4
+        }
+        result
+    }
+}
+
+Terminal {
+    key(name: Text, mods: Modifiers) {
+        esc = letter(27)
+        if mods.meta {
+            return "".bytes
+        }
+        mod = mods.number
+        prefix = ""
+        if mods.alt {
+            prefix = esc.clone()
+        }
+        if name == "Enter" {
+            if newline {
+                return "{prefix}{letter(13)}\n".bytes
+            }
+            return "{prefix}{letter(13)}".bytes
+        }
+        if name == "Escape" {
+            return "{prefix}{esc}".bytes
+        }
+        if name == "Tab" {
+            if mods.shift {
+                return "{esc}[Z".bytes
+            }
+            return "{prefix}\t".bytes
+        }
+        if name == "Backspace" {
+            if mods.ctrl {
+                return "{prefix}{letter(8)}".bytes
+            }
+            return "{prefix}{letter(127)}".bytes
+        }
+        if name.count == 1 {
+            code = I64(name.byte(0))
+            if code < 32 or code == 127 {
+                return "".bytes
+            }
+            if mods.ctrl {
+                if 97 <= code <= 122 or 64 <= code <= 95 {
+                    return "{prefix}{letter(code % 32)}".bytes
+                }
+                if name == " " or name == "2" {
+                    return "{prefix}{letter(0)}".bytes
+                }
+                if name == "?" {
+                    return "{prefix}{letter(127)}".bytes
+                }
+            }
+            return "{prefix}{name}".bytes
+        }
+        letters = ["ArrowUp": "A" "ArrowDown": "B" "ArrowRight": "C" "ArrowLeft": "D" "Home": "H" "End": "F" "F1": "P" "F2": "Q" "F3": "R" "F4": "S"]
+        if letters.keys.contains(name) {
+            suffix = letters[name].clone()
+            if mod > 1 {
+                return "{esc}[1;{mod}{suffix}".bytes
+            }
+            if application or name.starts_with("F") {
+                return "{esc}O{suffix}".bytes
+            }
+            return "{esc}[{suffix}".bytes
+        }
+        numbers = ["Insert": 2 "Delete": 3 "PageUp": 5 "PageDown": 6 "F5": 15 "F6": 17 "F7": 18 "F8": 19 "F9": 20 "F10": 21 "F11": 23 "F12": 24]
+        if numbers.keys.contains(name) {
+            n = numbers[name]
+            if mod > 1 {
+                return "{esc}[{n};{mod}~".bytes
+            }
+            return "{esc}[{n}~".bytes
+        }
+        if name.starts_with("Numpad") and name.size == 7 and 48 <= name.byte(6) <= 57 {
+            digit = I64(name.byte(6))
+            if keypad {
+                return "{esc}O{letter(digit + 64)}".bytes
+            }
+            return letter(digit).bytes
+        }
+        "".bytes
+    }
+
+    paste(text: Text) {
+        data = text.replace("{letter(13)}\n", "{letter(13)}").replace("\n", "{letter(13)}")
+        if bracketed {
+            esc = letter(27)
+            safe = data.replace(esc, "")
+            return "{esc}[200~{safe}{esc}[201~".bytes
+        }
+        data.bytes
+    }
+
+    focus_event(active: Bool) {
+        if not focus {
+            return "".bytes
+        }
+        if active {
+            return "{letter(27)}[I".bytes
+        }
+        "{letter(27)}[O".bytes
+    }
+
+    mouse_event(button: I64, x: I64, y: I64, released: Bool, motion: Bool, mods: Modifiers) {
+        if mouse == 0 or (motion and (mouse == 1000 or (mouse == 1002 and button == 3))) {
+            return "".bytes
+        }
+        col = bound(x, 0, columns - 1) + 1
+        row = bound(y, 0, height - 1) + 1
+        code = button + (mods.number - 1) * 4
+        if motion {
+            code += 32
+        }
+        if sgr_mouse {
+            suffix = "M"
+            if released {
+                suffix = "m"
+            }
+            return "{letter(27)}[<{code};{col};{row}{suffix}".bytes
+        }
+        if col > 223 or row > 223 {
+            return "".bytes
+        }
+        if released {
+            code = 3 + (mods.number - 1) * 4
+        }
+        [U8(27) U8(91) U8(77) U8(32 + code) U8(32 + col) U8(32 + row)]
+    }
+}
+
+Terminal {
+    wheel(up: Bool, x: I64, y: I64) {
+        if mouse != 0 {
+            code = 65
+            if up {
+                code = 64
+            }
+            return mouse_event(code, x, y, false, false, Modifiers {})
+        }
+        if alternate and alternate_scroll {
+            if up {
+                return key("ArrowUp", Modifiers {})
+            }
+            return key("ArrowDown", Modifiers {})
+        }
+        if up {
+            scroll(1)
+        } else {
+            scroll(-1)
+        }
+        "".bytes
+    }
+}

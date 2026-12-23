@@ -1,0 +1,214 @@
+import std.text
+
+Style {
+    // -1 uses the theme, 0..255 index the palette, higher values store 0x1000000 + RGB.
+    fg: I64 = -1
+    bg: I64 = -1
+    bold: Bool = false
+    dim: Bool = false
+    italic: Bool = false
+    underline: Bool = false
+    blink: Bool = false
+    inverse: Bool = false
+    hidden: Bool = false
+    strike: Bool = false
+}
+
+Cell {
+    text: Text = " "
+    width: I64 = 1
+    style: Style = Style {}
+}
+
+Row {
+    cells: [Cell] = []
+    wrapped: Bool = false
+}
+
+bound(n: I64, low: I64, high: I64) {
+    if n < low {
+        return low
+    }
+    if n > high {
+        return high
+    }
+    n
+}
+
+blank(columns: I64, background: I64) {
+    row = Row {}
+    row.cells.reserve(columns)
+    for i = 0..columns {
+        row.cells.append(Cell { style: Style { bg: background } })
+    }
+    row
+}
+
+Row {
+    erase(start: I64, end: I64, background: I64) {
+        left = start
+        right = end
+        if left < cells.count and cells[left].width == 0 {
+            left--
+        }
+        if right < cells.count and cells[right].width == 0 {
+            right++
+        }
+        for i = left..right {
+            cells[i] = Cell { style: Style { bg: background } }
+        }
+        if right == cells.count {
+            wrapped = false
+        }
+    }
+
+    text_range(start: I64, end: I64, trim_end: Bool) {
+        result = ""
+        left = start
+        if left > 0 and cells[left].width == 0 {
+            left--
+        }
+        right = end
+        while trim_end and right > left and cells[right - 1].text == " " {
+            right--
+        }
+        for i = left..right {
+            result += cells[i].text
+        }
+        result
+    }
+}
+
+Buffer {
+    rows: [Row] = []
+    x: I64 = 0
+    y: I64 = 0
+    top: I64 = 0
+    bottom: I64 = 0
+    pending: Bool = false
+    style: Style = Style {}
+    saved_x: I64 = 0
+    saved_y: I64 = 0
+    saved_style: Style = Style {}
+}
+
+Buffer {
+    save {
+        saved_x = x
+        saved_y = y
+        saved_style = style
+    }
+
+    restore {
+        x = saved_x
+        y = saved_y
+        style = saved_style
+        pending = false
+    }
+
+    resize(columns: I64, height: I64) {
+        while rows.count > height {
+            rows.remove(rows.count - 1)
+        }
+        for i = 0..rows.count {
+            rows[i].resize(columns)
+        }
+        while rows.count < height {
+            rows.append(blank(columns, -1))
+        }
+        x = bound(x, 0, columns - 1)
+        y = bound(y, 0, height - 1)
+        saved_x = bound(saved_x, 0, columns - 1)
+        saved_y = bound(saved_y, 0, height - 1)
+        top = 0
+        bottom = height - 1
+        pending = false
+    }
+}
+
+Row {
+    resize(columns: I64) {
+        while cells.count > columns {
+            cells.remove(cells.count - 1)
+        }
+        while cells.count < columns {
+            cells.append(Cell {})
+        }
+        if cells[columns - 1].width == 2 {
+            cells[columns - 1] = Cell {}
+        }
+    }
+}
+
+test wide_grid {
+    row = blank(5, 1)
+    row.cells[1] = Cell { text: "中" width: 2 }
+    row.cells[2] = Cell { text: "" width: 0 }
+    expect(row.text_range(2, 5, true) == "中")
+    row.erase(2, 3, 0)
+    expect(row.text_range(0, 5, true) == "")
+}
+
+Row {
+    shift(x: I64, amount: I64, bg: I64) {
+        size = cells.count
+        if amount > 0 {
+            if cells[x].width == 0 {
+                erase(x, x + 1, bg)
+            }
+            for i = 0..amount {
+                cells.remove(size - 1)
+                cells.insert(x, Cell { style: Style { bg: bg } })
+            }
+            if cells[size - 1].width == 2 {
+                cells[size - 1] = Cell {}
+            }
+        } else {
+            erase(x, x - amount, bg)
+            for i = 0..(0 - amount) {
+                cells.remove(x)
+                cells.append(Cell { style: Style { bg: bg } })
+            }
+        }
+    }
+}
+
+Terminal {
+    put(ch: Text, width: I64) {
+        pos = grid.x - 1
+        if grid.pending {
+            pos++
+        }
+        if pos > 0 and grid.rows[grid.y].cells[pos].width == 0 {
+            pos--
+        }
+        if pos >= 0 and (width == 0 or grid.rows[grid.y].cells[pos].text.ends_with(letter(8205))) {
+            grid.rows[grid.y].cells[pos].text += ch
+            return
+        }
+        if width == 0 or width > columns {
+            return
+        }
+        if wrap and (grid.pending or grid.x + width > columns) {
+            grid.rows[grid.y].wrapped = true
+            grid.x = 0
+            advance(1)
+        }
+        if grid.x + width > columns {
+            return
+        }
+        x = grid.x
+        y = grid.y
+        if inserting {
+            grid.rows[y].shift(x, width, grid.style.bg)
+        }
+        grid.rows[y].erase(x, x + width, grid.style.bg)
+        grid.rows[y].cells[x] = Cell { text: ch.clone() width: width style: grid.style }
+        if width == 2 {
+            grid.rows[y].cells[x + 1] = Cell { text: "" width: 0 style: grid.style }
+        }
+        previous = ch.clone()
+        grid.pending = x + width == columns and wrap
+        grid.x = bound(x + width, 0, columns - 1)
+    }
+}

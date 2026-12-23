@@ -1,0 +1,182 @@
+import std.text
+
+Terminal {
+    erase_display(n: I64) {
+        if n == 3 {
+            history = []
+            offset = 0
+            return
+        }
+        for y = 0..height {
+            if n == 2 or (n == 0 and y > grid.y) or (n == 1 and y < grid.y) {
+                grid.rows[y] = blank(columns, grid.style.bg)
+            } else if y == grid.y {
+                erase_line(n)
+            }
+        }
+    }
+
+    erase_line(n: I64) {
+        if n == 0 {
+            grid.rows[grid.y].erase(grid.x, columns, grid.style.bg)
+        } else if n == 1 {
+            grid.rows[grid.y].erase(0, grid.x + 1, grid.style.bg)
+        } else if n == 2 {
+            grid.rows[grid.y] = blank(columns, grid.style.bg)
+        }
+    }
+
+    dispatch(ch: Text, raw: Text) {
+        esc = letter(27)
+        params = [0]
+        private_mode = raw.starts_with("?")
+        if raw.starts_with(">") {
+            if ch == "c" {
+                reply += "{esc}[>0;1;0c"
+            }
+            return
+        }
+        for byte in raw.replace(":2::", ":2:").bytes {
+            if 48 <= byte <= 57 {
+                i = params.count - 1
+                params[i] = bound(params[i] * 10 + I64(byte) - 48, 0, 65535)
+            } else if byte == 59 or byte == 58 {
+                params.append(0)
+            } else if byte != 63 and byte != 32 {
+                return
+            }
+        }
+        n = params[0]
+        count = bound(n, 1, 65535)
+        second = 0
+        if params.count > 1 {
+            second = params[1]
+        }
+        x = grid.x
+        y = grid.y
+        low = 0
+        high = height - 1
+        if origin {
+            low = grid.top
+            high = grid.bottom
+        }
+        if ch == "h" or ch == "l" {
+            for p in params {
+                mode(p, private_mode, ch == "h")
+            }
+        } else if ch == "n" {
+            if n == 5 {
+                reply += "{esc}[0n"
+            } else if n == 6 {
+                prefix = ""
+                if private_mode {
+                    prefix = "?"
+                }
+                reply += "{esc}[{prefix}{y - low + 1};{x + 1}R"
+            }
+        } else if private_mode {
+            return
+        } else if ch == "c" {
+            reply += "{esc}[?1;2c"
+        } else if ch == "t" and n == 18 {
+            reply += "{esc}[8;{height};{columns}t"
+        } else if ch == "m" {
+            grid.style.colors(params)
+        } else if ch == "q" and raw.ends_with(" ") {
+            shape = n
+        } else if ch == "s" {
+            grid.save()
+        } else if ch == "u" {
+            grid.restore()
+        } else if ch == "b" and previous != "" {
+            value = previous.clone()
+            width = glyph_width(value)
+            for i = 0..bound(count, 1, columns) {
+                put(value, width)
+            }
+        } else {
+            grid.pending = false
+            if ch == "H" or ch == "f" {
+                grid.y = bound(low + count - 1, low, high)
+                grid.x = bound(second - 1, 0, columns - 1)
+            } else if ch == "d" {
+                grid.y = bound(low + count - 1, low, high)
+            } else if ch == "G" or ch == letter(96) {
+                grid.x = bound(count - 1, 0, columns - 1)
+            } else if ch == "A" or ch == "F" {
+                if y >= grid.top {
+                    low = grid.top
+                }
+                grid.y = bound(y - count, low, high)
+                if ch == "F" {
+                    grid.x = 0
+                }
+            } else if ch == "B" or ch == "E" or ch == "e" {
+                if y <= grid.bottom {
+                    high = grid.bottom
+                }
+                grid.y = bound(y + count, low, high)
+                if ch == "E" {
+                    grid.x = 0
+                }
+            } else if ch == "C" or ch == "a" {
+                grid.x = bound(x + count, 0, columns - 1)
+            } else if ch == "D" {
+                grid.x = bound(x - count, 0, columns - 1)
+            } else if ch == "J" {
+                erase_display(n)
+            } else if ch == "K" {
+                erase_line(n)
+            } else if ch == "X" {
+                grid.rows[y].erase(x, bound(x + count, x, columns), grid.style.bg)
+            } else if ch == "@" or ch == "P" {
+                amount = bound(count, 1, columns - x)
+                if ch == "P" {
+                    amount = 0 - amount
+                }
+                grid.rows[y].shift(x, amount, grid.style.bg)
+            } else if ch == "r" {
+                if second == 0 {
+                    second = height
+                }
+                if count < second <= height {
+                    grid.top = count - 1
+                    grid.bottom = second - 1
+                    grid.x = 0
+                    grid.y = 0
+                    if origin {
+                        grid.y = grid.top
+                    }
+                }
+            } else if ch == "S" or ch == "T" {
+                amount = bound(count, 1, grid.bottom - grid.top + 1)
+                if ch == "T" {
+                    amount = 0 - amount
+                }
+                scroll_rows(grid.top, grid.bottom, amount)
+            } else if (ch == "L" or ch == "M") and grid.top <= y <= grid.bottom {
+                amount = bound(count, 1, grid.bottom - y + 1)
+                if ch == "L" {
+                    amount = 0 - amount
+                }
+                scroll_rows(y, grid.bottom, amount)
+            } else if ch == "I" or ch == "Z" {
+                for i = 0..bound(count, 1, columns) {
+                    if ch == "I" {
+                        tab(1)
+                    } else {
+                        tab(-1)
+                    }
+                }
+            } else if ch == "g" {
+                if n == 0 {
+                    tabs[x] = false
+                } else if n == 3 {
+                    for i = 0..tabs.count {
+                        tabs[i] = false
+                    }
+                }
+            }
+        }
+    }
+}

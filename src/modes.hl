@@ -2,6 +2,10 @@ Terminal {
     reset {
         fresh = new(columns, height)
         fresh.limit = limit
+        fresh.indexed = indexed.clone()
+        fresh.pixel_width = pixel_width
+        fresh.pixel_height = pixel_height
+        fresh.copied = copied.clone()
         fresh.foreground = foreground.clone()
         fresh.background = background.clone()
         fresh.reply = reply.clone()

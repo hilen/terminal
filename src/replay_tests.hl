@@ -130,3 +130,15 @@ test resize_in_alternate {
     t.feed_kept("{e}[?1049l!".bytes)
     expect(t.line(0) == "abcd" and t.line(1) == "efg!")
 }
+
+test kept_queries_and_clipboard {
+    t = new(80, 24)
+    t.indexed = ["color-{a}"]
+    e = letter(27)
+    bell = letter(7)
+    t.feed_kept("{e}]52;c;YQ=={bell}{e}]4;5;?{bell}".bytes)
+    expect(t.copied == None and t.reply.is_empty)
+    answer = t.feed("{e}]52;c;YQ=={bell}{e}]4;5;?;256;?{bell}".bytes)
+    expect(t.copied == Some("YQ=="))
+    expect(Text.from_bytes(answer)? == "{e}]4;5;rgb:color-5{e}\\")
+}

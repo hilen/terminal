@@ -16,6 +16,7 @@ glyph_width(ch: Text) {
 
 Terminal {
     feed(bytes: [U8]) {
+        copied = None
         reply = ""
         for byte in bytes {
             consume(I64(byte))
@@ -25,6 +26,7 @@ Terminal {
 
     feed_kept(bytes: [U8]) {
         feed(bytes)
+        copied = None
         reply = ""
     }
 
@@ -82,7 +84,35 @@ Terminal {
                 if sequence.size > 2 {
                     title = sequence.part(2, sequence.size - 1).clone()
                 }
-            } else if sequence == "10;?" or sequence == "11;?" {
+            } else if sequence.starts_with("52;") {
+                fields = sequence.split(";")
+                if fields.count == 3 and fields[2] != "?" {
+                    copied = Some(fields[2].clone())
+                }
+            } else if sequence.starts_with("4;") and not indexed.is_empty {
+                fields = sequence.split(";")
+                i = 1
+                while i + 1 < fields.count {
+                    if fields[i + 1] == "?" and not fields[i].is_empty {
+                        index = 0
+                        for byte in fields[i].bytes {
+                            if byte < 48 or byte > 57 {
+                                index = 256
+                                break
+                            }
+                            index = index * 10 + I64(byte) - 48
+                            if index > 255 {
+                                break
+                            }
+                        }
+                        if index < 256 {
+                            lookup = indexed[0].clone()
+                            reply += "{letter(27)}]4;{index};rgb:{lookup(index)}{letter(27)}\\"
+                        }
+                    }
+                    i += 2
+                }
+            } else if sequence == "10;?" or sequence == "11;?" or sequence == "12;?" {
                 color = foreground.clone()
                 if sequence == "11;?" {
                     color = background.clone()

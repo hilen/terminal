@@ -24,6 +24,10 @@ Terminal {
     reverse: Bool = false
     shape: I64 = 0
     title: Text = ""
+    indexed: [I64 -> Text] = []
+    copied: Text? = None
+    pixel_width: I64 = 0
+    pixel_height: I64 = 0
     foreground: Text = "ffff/ffff/ffff"
     background: Text = "0000/0000/0000"
     bells: I64 = 0

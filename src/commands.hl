@@ -78,6 +78,10 @@ Terminal {
             return
         } else if ch == "c" {
             reply += "{esc}[?1;2c"
+        } else if ch == "t" and n == 14 {
+            reply += "{esc}[4;{height * pixel_height};{columns * pixel_width}t"
+        } else if ch == "t" and n == 16 {
+            reply += "{esc}[6;{pixel_height};{pixel_width}t"
         } else if ch == "t" and n == 18 {
             reply += "{esc}[8;{height};{columns}t"
         } else if ch == "m" {

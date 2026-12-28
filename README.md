@@ -38,6 +38,10 @@ text size, padding, and light and dark palettes. A file-location click sets
 `opened` to a path, line, and optional column. The caller opens the file and
 uses the session's working folder to resolve a relative path.
 
+Use `set_line_actions` to place buttons next to logical output lines.
+Register `on_line_action` to receive the action number when a button
+is pressed.
+
 ## Tests
 
 From the repository root, `far hl test .` runs the emulator and session tests.

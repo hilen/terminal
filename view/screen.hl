@@ -22,9 +22,12 @@ TerminalView: View {
     style: TerminalViewStyle = TerminalViewStyle {}
     session: Heap<TerminalSession>? = None
     opened: FileLocation? = None
+    line_actions: [TerminalLineAction] = []
+    line_action_handler: I64 -> Bool = { false }
     problem: Text = ""
     labels: [Label] = []
     caret: Container
+    action_buttons: [Button] = []
     cell_width: F32 = 1
     row_height: F32 = 1
     needs_paint: Bool = true
@@ -112,6 +115,8 @@ TerminalView {
         selection = None
         hovered = None
         opened = None
+        line_actions = []
+        action_buttons = []
         problem = ""
         needs_paint = true
     }
@@ -212,6 +217,7 @@ TerminalView {
         hover_path()
         if needs_paint {
             paint_screen()
+            arrange_line_actions()
         }
     }
 

@@ -1,4 +1,4 @@
-import std { text time }
+import std { text thread time }
 import ui
 import gm
 import terminal
@@ -42,4 +42,24 @@ test terminal_view_draws_and_opens_file_location {
     }
     expect(scene.root.display.ended == Some(TerminalExit.Code(0)))
     expect(scene.root.display.lines.join("\n").contains("received=x"))
+}
+
+test terminal_view_delivers_an_inline_action {
+    scene = new_test<TerminalFixture>("Terminal action", 400, 180, 1)?
+    scene.next_frame?
+    scene.root.display.run_command("/private/tmp", ["/bin/sh" "-c" "read a"])?
+    scene.root.display.print_output("warning: change this line" + letter(13) + "\n")
+    picked = Atomic.new(-1)
+    delivered = picked.clone()
+    scene.root.display.on_line_action {
+        delivered.store(a)
+        true
+    }
+    scene.root.display.set_line_actions([TerminalLineAction { line: 0 action: 42 title: "[Apply]" }])
+    scene.next_frame?
+    target = scene.root.display.action_buttons[0].bounds.clone()
+    expect(not scene.root.display.action_buttons[0].hidden)
+    scene.send_tap(target.center_x, target.center_y)?
+    expect(picked.load == 42)
+    scene.root.display.close()
 }

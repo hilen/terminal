@@ -1,0 +1,72 @@
+import std.math
+import gm
+import terminal
+import ui
+
+TerminalLineAction {
+    line: I64
+    action: I64
+    title: Text
+}
+
+TerminalView {
+    set_line_actions(values: [TerminalLineAction]) {
+        line_actions = values
+        action_buttons = []
+        for item in line_actions {
+            button = Button { plain: true size: style.size }
+            button.set_text(item.title.clone())
+            button.style.theme_ink = Some(theme_hex(0x2563eb, 0x7aa9ff))
+            key = item.action
+            listener = line_action_handler.clone()
+            button.on_tap {
+                listener(key)
+            }
+            action_buttons.append(button)
+        }
+        needs_paint = true
+    }
+
+    on_line_action(callback: I64 -> Bool) { line_action_handler = callback }
+
+    arrange_line_actions {
+        if action_buttons.is_empty {
+            return
+        }
+        active = session else {
+            return
+        }
+        screen = active.screen
+        top = screen.viewport_start
+        height = screen.height
+        logical = 0
+        next = 0
+        for row = 0..screen.stored_rows {
+            if screen.stored_wrap(row) {
+                continue
+            }
+            while next < line_actions.count and line_actions[next].line <= logical {
+                if line_actions[next].line == logical and top <= row < top + height {
+                    after_text = 0
+                    for column = 0..screen.columns {
+                        cell = screen.stored_cell(row * screen.columns + column)
+                        if not cell.text.is_empty and cell.text != " " {
+                            after_text = column + 1
+                        }
+                    }
+                    width = action_buttons[next].content_size.width + 12
+                    x = min(max(style.padding, bounds.width - width), style.padding + F32(after_text + 1) * cell_width)
+                    action_buttons[next].bounds = gm.rect(x, style.padding + F32(row - top) * row_height, width, row_height)
+                    action_buttons[next].hidden = false
+                } else {
+                    action_buttons[next].hidden = true
+                }
+                next++
+            }
+            logical++
+        }
+        for i = next..action_buttons.count {
+            action_buttons[i].hidden = true
+        }
+    }
+}

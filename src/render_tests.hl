@@ -1,0 +1,49 @@
+import std.text
+
+test terminal_file_location_across_wraps_and_scrollback {
+    t = new(12, 3)
+    cr = letter(13)
+    t.feed_kept("at (src/é.hl:23:4):{cr}\nnext{cr}\nlast".bytes)
+    t.scroll(1)
+    first = t.location_at(5, 0)!
+    second = t.location_at(4, 1)!
+    expect(first.path == "src/é.hl" and first.line == 23 and first.column == Some(4))
+    expect(second.path == first.path)
+    expect(first.range.contains(4, 0) and not first.range.contains(3, 0))
+    expect(t.location_at(6, 1) == None)
+    expect(t.lines == ["at (src/é.hl:23:4):" "next" "last"])
+}
+
+test terminal_file_location_checks_numbers_and_uri {
+    t = new(64, 2)
+    t.feed_kept("http://x.test:12 a.hl:0 b.hl:9223372036854775808 c.hl:19".bytes)
+    expect(t.location_at(3, 0) == None)
+    expect(t.location_at(17, 0) == None)
+    expect(t.location_at(23, 0) == None)
+    hit = t.location_at(49, 0)!
+    expect(hit.path == "c.hl" and hit.line == 19 and hit.column == None)
+}
+
+test terminal_frame_colors_selection_and_cursor {
+    t = new(8, 2)
+    e = letter(27)
+    t.feed_kept("{e}[38;5;202;48;2;1;2;3m中{e}[7;1mB{e}[0mC".bytes)
+    palette = TerminalPalette { selection: 0x112233 }
+    span = GridRange.between(GridPoint { column: 3 row: 0 }, GridPoint { column: 1 row: 0 })
+    painted = t.frame(palette, Some(span), None)
+    expect(painted.cells[0].columns == 2 and painted.cells[0].text == "中")
+    expect(painted.cells[0].foreground == 0xff5f00 and painted.cells[0].background == 0x112233)
+    expect(painted.cells[1].foreground == 0x010203 and painted.cells[1].bold)
+    expect(painted.cells[2].foreground == palette.foreground)
+    expect(painted.cursor!.column == 4)
+    t.feed_kept("{e}[?25l".bytes)
+    expect(t.frame(palette, None, None).cursor == None)
+}
+
+test terminal_frame_marks_only_the_hovered_file {
+    t = new(18, 2)
+    t.feed_kept("(src/main.hl:5) ok".bytes)
+    painted = t.frame(TerminalPalette {}, None, t.location_at(3, 0))
+    expect(not painted.cells[0].underline and painted.cells[1].underline)
+    expect(painted.cells[13].underline and not painted.cells[14].underline)
+}

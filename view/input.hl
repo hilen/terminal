@@ -1,0 +1,146 @@
+import std.math
+import ui
+import gm
+import terminal
+
+TerminalView {
+    point_at(point: gm.Point) {
+        GridPoint {
+            column: I64(floor(F64((point.x - style.padding) / cell_width)))
+            row: I64(floor(F64((point.y - style.padding) / row_height)))
+        }
+    }
+
+    hover_path {
+        location: FileLocation? = None
+        if interaction.hover.inside {
+            point = point_at(interaction.pointer_position)
+            session {
+                Some(active) {
+                    location = active.screen.location_at(point.column, point.row)
+                }
+                None {}
+            }
+        }
+        if location != hovered {
+            interaction.hover.set_cursor(if location == None {
+                Cursor.TextBeam
+            } else {
+                Cursor.Hand
+            })
+            hovered = location
+            needs_paint = true
+        }
+    }
+
+    press_at(action: PointerAction, point: gm.Point) {
+        at = point_at(point)
+        if action == PointerAction.Began {
+            focus()
+            anchor = Some(at)
+            selection = None
+        } else if action == PointerAction.Moved {
+            first = anchor else {
+                return
+            }
+            if first != at or selection != None {
+                selection = Some(GridRange.between(first, at))
+            }
+        } else if action == PointerAction.Ended {
+            anchor = None
+        } else if action == PointerAction.Tap and selection == None {
+            session {
+                Some(active) {
+                    opened = active.screen.location_at(at.column, at.row)
+                }
+                None {}
+            }
+        }
+        needs_paint = true
+    }
+
+    can_scroll = session {
+        Some(_) true
+        None false
+    }
+
+    wheel_by(dx: F32, dy: F32) -> Bool = session {
+        Some(active) scroll_terminal(active.weak, dy)
+        None false
+    }
+
+    scroll_terminal(active: Weak<TerminalSession>, dy: F32) {
+        wheel_distance += dy
+        while abs(wheel_distance) >= row_height {
+            up = wheel_distance > 0
+            point = point_at(interaction.pointer_position)
+            bytes = active.screen.wheel(up, point.column, point.row)
+            if active.running {
+                sent: Result = active.send(bytes)
+                sent {
+                    Err(reason) { problem = reason }
+                    Ok {}
+                }
+            }
+            if up {
+                wheel_distance -= row_height
+            } else {
+                wheel_distance += row_height
+            }
+            selection = None
+            needs_paint = true
+        }
+        true
+    }
+
+    clipboard_key(key: Text, clipboard: TextClipboard) -> Bool = session {
+        Some(active) terminal_clipboard(active.weak, key, clipboard)
+        None false
+    }
+
+    terminal_clipboard(active: Weak<TerminalSession>, key: Text, clipboard: TextClipboard) {
+        if key == "c" {
+            range = selection else {
+                return false
+            }
+            clipboard.value = active.screen.selected(range.first.column, range.first.row, range.last.column, range.last.row)
+            return true
+        }
+        if key == "v" and active.running {
+            if clipboard.system and not system_paste(clipboard, false) {
+                return true
+            }
+            pasted: Result = active.paste(clipboard.value)
+            pasted {
+                Err(reason) { problem = reason }
+                Ok {}
+            }
+            return true
+        }
+        false
+    }
+
+    edit_key(key: Text, held: ui.Modifiers) -> Bool = session {
+        Some(active) terminal_key(active.weak, key, held)
+        None false
+    }
+
+    terminal_key(active: Weak<TerminalSession>, key: Text, held: ui.Modifiers) {
+        if not active.running or held.meta {
+            return false
+        }
+        mods = terminal.Modifiers { shift: held.shift alt: held.alt ctrl: held.control meta: held.meta }
+        bytes = active.screen.key(key, mods)
+        if bytes.is_empty {
+            return false
+        }
+        sent: Result = active.send(bytes)
+        sent {
+            Err(reason) { problem = reason }
+            Ok {}
+        }
+        selection = None
+        needs_paint = true
+        true
+    }
+}

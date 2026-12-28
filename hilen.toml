@@ -1,3 +1,5 @@
 [package]
 name = "terminal"
 version = "0.1.0"
+platforms = ["macos"]
+portable-c = "terminal_pty.c"

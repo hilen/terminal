@@ -1,0 +1,9 @@
+[package]
+name = "terminal_view"
+version = "0.1.0"
+platforms = ["macos"]
+
+[dependencies]
+terminal = { path = ".." }
+ui = { path = "../../ui" }
+gm = { path = "../../gm" }

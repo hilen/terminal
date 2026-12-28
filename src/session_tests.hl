@@ -1,0 +1,56 @@
+import std.time
+import C <unistd.h> { usleep U32 -> I32 }
+
+wait_for_terminal(session: TerminalSession, marker: Text) -> Result {
+    deadline = clock() + 3
+    while clock() < deadline {
+        session.poll(10)?
+        if not session.running or (not marker.is_empty and session.screen.lines.join("\n").contains(marker)) {
+            return Ok
+        }
+        usleep(5000)
+    }
+    Err("timed out waiting for terminal output")
+}
+
+test pty_runs_with_controlling_terminal_and_drains_output {
+    session = run_terminal("/private/tmp", ["sh" "-c" "test -t 0 && test -t 1 && test -t 2 && test -r /dev/tty || exit 99; printf '%s %s\\n' \"$PWD\" \"$TERM\"; stty size; printf 'last'; exit 7"], 60, 12)?
+    wait_for_terminal(session, "")?
+    expect(session.ended == Some(TerminalExit.Code(7)))
+    expect(session.screen.line(0) == "/private/tmp xterm-256color")
+    expect(session.screen.line(1) == "12 60")
+    expect(session.screen.line(2) == "last")
+}
+
+test pty_resize_input_and_interrupt {
+    script = "trap 'stty size; printf interrupted; exit 23' INT; echo ready; read a; printf 'input=%s\\n' \"$a\"; read b"
+    session = run_terminal("/private/tmp", ["/bin/sh" "-c" script], 40, 8)?
+    wait_for_terminal(session, "ready")?
+    session.resize(72, 15, 720, 300)?
+    session.key("x", Modifiers {})?
+    session.key("Enter", Modifiers {})?
+    wait_for_terminal(session, "input=x")?
+    session.interrupt?
+    wait_for_terminal(session, "")?
+    expect(session.ended == Some(TerminalExit.Code(23)))
+    expect(session.screen.line(3).ends_with("15 72"))
+    expect(session.screen.line(4) == "interrupted")
+}
+
+test pty_reports_launch_failures_and_signals {
+    missing = run_terminal("/private/tmp", ["/private/tmp/terminal-test-no-such-program"], 40, 8)
+    expect(missing { Err(_) true _ false })
+    folder = run_terminal("/dev/null", ["/bin/sh"], 40, 8)
+    expect(folder { Err(_) true _ false })
+    session = run_terminal("/private/tmp", ["/bin/sh" "-c" "kill -TERM $$"], 40, 8)?
+    wait_for_terminal(session, "")?
+    expect(session.ended == Some(TerminalExit.Signal(15)))
+}
+
+test pty_sends_terminal_query_replies {
+    script = "stty raw -echo; printf '\\033[6n'; dd bs=1 count=6 2>/dev/null | od -An -tu1 | xargs"
+    session = run_terminal("/private/tmp", ["/bin/sh" "-c" script], 40, 8)?
+    wait_for_terminal(session, "")?
+    expect(session.ended == Some(TerminalExit.Code(0)))
+    expect(session.screen.line(0) == "27 91 49 59 49 82")
+}

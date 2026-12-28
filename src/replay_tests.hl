@@ -133,7 +133,7 @@ test resize_in_alternate {
 
 test kept_queries_and_clipboard {
     t = new(80, 24)
-    t.indexed = ["color-{a}"]
+    t.indexed = [{ "color-{a}" }]
     e = letter(27)
     bell = letter(7)
     t.feed_kept("{e}]52;c;YQ=={bell}{e}]4;5;?{bell}".bytes)

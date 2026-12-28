@@ -5,3 +5,13 @@ Row
 Cell
 Style
 Modifiers
+TerminalSession
+TerminalExit
+start_shell
+run_terminal
+FileLocation
+GridPoint
+GridRange
+TerminalPalette
+TerminalFrame
+PaintCell

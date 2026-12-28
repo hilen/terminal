@@ -1,0 +1,45 @@
+import std { text time }
+import ui
+import gm
+import terminal
+
+TerminalFixture: View {
+    display: TerminalView
+}
+
+TerminalFixture {
+    setup { display.place.back(); }
+}
+
+test terminal_view_draws_and_opens_file_location {
+    scene = new_test<TerminalFixture>("Terminal", 400, 180, 1)?
+    scene.next_frame?
+    script = "read a; printf 'received=%s\\n' \"$a\""
+    scene.root.display.run_command("/private/tmp", ["/bin/sh" "-c" script])?
+    esc = letter(27)
+    scene.root.display.print_output("{esc}[38;2;255;0;0;48;2;0;0;255msrc/main.hl:8:2")
+    scene.next_frame?
+
+    width = scene.root.display.cell_width
+    height = scene.root.display.row_height
+    pad = scene.root.display.style.padding
+    x = pad + width * 3.5
+    y = pad + height / 2
+    expect(scene.root.display.labels[0].title.starts_with("src/main.hl:8:2"))
+    scene.check_region(I32(pad), I32(pad), I32(width * 3), I32(height), gm.rgb(255, 0, 0), 55)?
+    scene.check_region(I32(pad), I32(pad), I32(width * 3), I32(height), gm.rgb(0, 0, 255), 20)?
+    scene.send_tap(x, y)?
+    expect(scene.root.display.opened!.path == "src/main.hl")
+    scene.inject_mouse_touches("{x} {y} b\n{x + width * 3} {y} m\n{x + width * 3} {y} e")?
+    clip = TextClipboard {}
+    expect(scene.root.display.clipboard_key("c", clip))
+    expect(clip.value == "/mai")
+    expect(scene.inject_key("x"))
+    expect(scene.inject_key("Enter"))
+    deadline = clock() + 3
+    while scene.root.display.running and clock() < deadline {
+        scene.next_frame?
+    }
+    expect(scene.root.display.ended == Some(TerminalExit.Code(0)))
+    expect(scene.root.display.lines.join("\n").contains("received=x"))
+}

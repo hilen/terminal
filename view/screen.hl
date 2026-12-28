@@ -1,0 +1,329 @@
+import std { file math }
+import ui
+import gm
+import terminal
+
+TerminalViewStyle {
+    size: F32 = 14
+    padding: F32 = 8
+    font: Weak<FontData> = Weak.empty
+    bold: Weak<FontData> = Weak.empty
+    italic: Weak<FontData> = Weak.empty
+    bold_italic: Weak<FontData> = Weak.empty
+    dark: TerminalPalette = TerminalPalette {}
+    light: TerminalPalette = TerminalPalette {
+        foreground: 0x242424 background: 0xf6f6f6 cursor: 0x242424 selection: 0xc7ddfc
+        ansi: [0x242424 0xa62323 0x297329 0x796000 0x253eb3 0x942389 0x006970 0x666666
+               0x595959 0xc03030 0x387a38 0x886800 0x4054cc 0xa03b9a 0x007980 0x242424]
+    }
+}
+
+TerminalView: View {
+    style: TerminalViewStyle = TerminalViewStyle {}
+    session: Heap<TerminalSession>? = None
+    opened: FileLocation? = None
+    problem: Text = ""
+    labels: [Label] = []
+    caret: Container
+    cell_width: F32 = 1
+    row_height: F32 = 1
+    needs_paint: Bool = true
+    anchor: GridPoint? = None
+    selection: GridRange? = None
+    hovered: FileLocation? = None
+    wheel_distance: F32 = 0
+    default_font: Heap<FontData>? = None
+}
+
+terminal_ink(color: I64) = gm.unpack_color(I32(color))
+
+terminal_fill(color: I64) {
+    rgb = terminal_ink(color)
+    gm.color(F32(rgb.red) / 255, F32(rgb.green) / 255, F32(rgb.blue) / 255)
+}
+
+terminal_span(first: I64, last: I64, color: I64) {
+    ink = terminal_ink(color)
+    TextColor { start: first end: last light: ink dark: ink }
+}
+
+TerminalView {
+    setup {
+        appearance.clips = true
+        interaction.touch_enabled = true
+        interaction.keeps_selection = true
+        enable_hover()
+        caret.input_enabled = false
+        caret.hidden = true
+        read_bytes("/System/Library/Fonts/Menlo.ttc") {
+            Ok(data) {
+                default_font = Some(Heap.new(FontData { bytes: data }))
+            }
+            Err(_) {}
+        }
+    }
+
+    regular_font = if style.font.alive {
+        style.font.clone()
+    } else {
+        default_font {
+            Some(data) data.weak
+            None Weak.empty
+        }
+    }
+
+    resize_metrics {
+        measure = Typography {
+            alignment: TextAlignment.Left
+            shared_font: regular_font
+            grid: true
+            inset: 0
+        }
+        size = measure.measure("M", 0, style.size)
+        cell_width = max(F32(1), size.width)
+        row_height = max(F32(1), size.height)
+    }
+
+    columns = max(I64(1), I64((bounds.width - 2 * style.padding) / cell_width))
+
+    rows = max(I64(1), I64((bounds.height - 2 * style.padding) / row_height))
+
+    set_style(value: TerminalViewStyle) {
+        style = value.clone()
+        resize_grid()
+    }
+
+    start(folder: Text) -> Result {
+        resize_metrics()
+        next = start_shell(folder, columns, rows)?
+        use_session(next)
+        Ok
+    }
+
+    run_command(folder: Text, command: [Text]) -> Result {
+        resize_metrics()
+        next = run_terminal(folder, command, columns, rows)?
+        use_session(next)
+        Ok
+    }
+
+    use_session(next: TerminalSession) {
+        session = Some(Heap.new(next))
+        selection = None
+        hovered = None
+        opened = None
+        problem = ""
+        needs_paint = true
+    }
+
+    resize_grid {
+        resize_metrics()
+        width = I64(F32(columns) * cell_width)
+        height = I64(F32(rows) * row_height)
+        session {
+            Some(active) {
+                resized: Result = active.resize(columns, rows, width, height)
+                resized {
+                    Err(reason) {
+                        problem = reason
+                    }
+                    Ok {}
+                }
+            }
+            None {}
+        }
+        selection = None
+        hovered = None
+        needs_paint = true
+    }
+
+    size_changed { resize_grid() }
+
+    theme_changed { needs_paint = true }
+
+    focus {
+        if identity.window.alive {
+            identity.window.focus_request = identity.weak
+        } else {
+            update_selection(self, true)
+        }
+    }
+
+    selection_changed(active: Bool) { needs_paint = true }
+
+    has_keys = interaction.is_selected and input_enabled and not layout_hidden
+
+    wants_frames = needs_paint or running
+
+    running = session {
+        Some(active) active.running
+        None false
+    }
+
+    ended = session {
+        Some(active) active.ended.clone()
+        None None
+    }
+
+    lines = session {
+        Some(active) active.screen.lines
+        None []
+    }
+
+    close {
+        session {
+            Some(active) active.close()
+            None {}
+        }
+        needs_paint = true
+    }
+
+    interrupt -> Result = session {
+        Some(active) active.interrupt
+        None Err("there is no terminal session")
+    }
+
+    print_output(text: Text) {
+        session {
+            Some(active) active.print_output(text)
+            None {}
+        }
+        needs_paint = true
+    }
+
+    update {
+        session {
+            Some(active) {
+                changed_screen: Result<Bool> = active.poll(0)
+                changed_screen {
+                    Ok(changed) {
+                        if changed {
+                            needs_paint = true
+                        }
+                    }
+                    Err(reason) {
+                        problem = reason
+                        active.close()
+                    }
+                }
+            }
+            None {}
+        }
+        hover_path()
+        if needs_paint {
+            paint_screen()
+        }
+    }
+
+    paint_screen {
+        needs_paint = false
+        palette = if dark_theme {
+            style.dark.clone()
+        } else {
+            style.light.clone()
+        }
+        set_color(terminal_fill(palette.background))
+        active = session else {
+            labels = []
+            caret.hidden = true
+            return
+        }
+        frame = active.screen.frame(palette, selection, hovered)
+        height = active.screen.height
+        show_caret = interaction.is_selected and active.running
+        set_color(terminal_fill(frame.background))
+        while labels.count < height {
+            label = Label {}
+            label.input_enabled = false
+            labels.append(label)
+        }
+        first = 0
+        for y = 0..height {
+            last = first
+            while last < frame.cells.count and frame.cells[last].point.row == y {
+                last++
+            }
+            paint_row(y, frame.cells, first, last, frame.background)
+            first = last
+        }
+        for y = height..labels.count {
+            labels[y].hidden = true
+        }
+        caret.hidden = true
+        frame.cursor {
+            Some(point) {
+                if show_caret {
+                    caret.hidden = false
+                    paint_caret(point, frame.cursor_shape, frame.cursor_color)
+                }
+            }
+            None {}
+        }
+    }
+
+    paint_row(row: I64, cells: [PaintCell], first: I64, last: I64, background: I64) {
+        label = labels[row]
+        label.hidden = false
+        label.place.frame(style.padding, style.padding + F32(row) * row_height, bounds.width - style.padding, row_height)
+        label.size = style.size
+        label.style = Typography {
+            shared_font: regular_font grid: true boxes: true alignment: TextAlignment.Left
+            inset: 0 line_height: row_height
+        }
+        value = ""
+        inks: [TextColor] = []
+        fills: [TextColor] = []
+        fonts: [FontRun] = []
+        for i = first..last {
+            cell = cells[i]
+            start = value.size
+            value += cell.text
+            end = value.size
+            inks.append(terminal_span(start, end, cell.foreground))
+            if cell.background != background {
+                fills.append(terminal_span(start, end, cell.background))
+            }
+            if cell.bold or cell.italic or cell.underline or cell.strike {
+                font = if cell.bold and cell.italic {
+                    style.bold_italic.clone()
+                } else if cell.bold {
+                    style.bold.clone()
+                } else if cell.italic {
+                    style.italic.clone()
+                } else {
+                    regular_font
+                }
+                weight: F32 = 0
+                if cell.bold and not font.alive {
+                    weight = 700
+                }
+                fonts.append(FontRun {
+                    start: start end: end shared_font: font weight: weight
+                    underline: cell.underline struck: cell.strike
+                })
+            }
+        }
+        label.title = value
+        label.style.runs = inks
+        label.style.backgrounds = fills
+        label.style.fonts = fonts
+    }
+
+    paint_caret(point: GridPoint, shape: I64, color: I64) {
+        x = style.padding + F32(point.column) * cell_width
+        y = style.padding + F32(point.row) * row_height
+        w = cell_width
+        h = row_height
+        alpha: F32 = 0.45
+        if shape == 3 or shape == 4 {
+            y += row_height - 2
+            h = 2
+            alpha = 1
+        } else if shape == 5 or shape == 6 {
+            w = 2
+            alpha = 1
+        }
+        caret.place.frame(x, y, w, h)
+        caret.set_color(terminal_fill(color).with_alpha(alpha))
+    }
+}

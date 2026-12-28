@@ -1,0 +1,255 @@
+import std.system
+import std.terminal
+import std.text
+
+import C <terminal_pty.h> {
+    PtyProcess = TerminalPty *
+
+    terminal_pty_launch(master: I32, slave: I32, folder: Text, arguments: [U8], paths: [U8], columns: I32, rows: I32) -> PtyProcess?
+    terminal_pty_retain PtyProcess
+    terminal_pty_drop PtyProcess
+    terminal_pty_error -> CText
+    terminal_pty_read(pty: PtyProcess, mut buffer: [U8], wait: I32) -> I64
+    terminal_pty_write(pty: PtyProcess, bytes: [U8], offset: I64) -> I64
+    terminal_pty_resize(pty: PtyProcess, columns: I32, rows: I32, width: I32, height: I32) -> I32
+    terminal_pty_status(pty: PtyProcess) -> I32
+}
+
+SessionProcess {
+    handle: PtyProcess
+}
+
+SessionProcess {
+    clone { terminal_pty_retain(handle) }
+    drop { terminal_pty_drop(handle) }
+}
+
+TerminalExit {
+    Code(I32)
+    Signal(I32)
+}
+
+TerminalSession {
+    screen: Terminal
+    folder: Text
+    ended: TerminalExit? = None
+    copied: Text? = None
+    process: SessionProcess?
+    buffer: [U8]
+    pending: [U8] = []
+    sent: I64 = 0
+    eof: Bool = false
+}
+
+terminal_arguments(values: [Text]) -> Result<[U8]> {
+    result: [U8] = []
+    for value in values {
+        if value.contains(letter(0)) {
+            return Err("terminal arguments cannot contain NUL")
+        }
+        for byte in value.bytes {
+            result.append(byte)
+        }
+        result.append(0)
+    }
+    Ok(result)
+}
+
+start_shell(folder: Text, columns: I64, rows: I64) -> Result<TerminalSession> {
+    shell = env("SHELL").value_or("/bin/zsh")
+    if shell.is_empty {
+        shell = "/bin/zsh"
+    }
+    run_terminal(folder, [shell "-l"], columns, rows)
+}
+
+run_terminal(folder: Text, command: [Text], columns: I64, rows: I64) -> Result<TerminalSession> {
+    if command.is_empty or command[0].is_empty {
+        return Err("no program to run in the terminal")
+    }
+    if folder.is_empty or folder.contains(letter(0)) {
+        return Err("invalid terminal working folder")
+    }
+
+    program = command[0].clone()
+    paths: [Text] = []
+    if program.contains("/") {
+        paths.append(program.clone())
+    } else {
+        for entry in env("PATH").value_or("/usr/bin:/bin").split(":") {
+            if entry.is_empty {
+                paths.append(program.clone())
+            } else {
+                paths.append("{entry}/{program}")
+            }
+        }
+    }
+
+    arguments = terminal_arguments(command)?
+    candidates = terminal_arguments(paths)?
+    screen = new(columns, rows)
+    pty = open_pty?
+    raw = terminal_pty_launch(pty.master, pty.slave, folder, arguments, candidates, I32(screen.columns), I32(screen.height)) else {
+        reason: Text = terminal_pty_error()
+        return Err("cannot run {program} in {folder}: {reason}")
+    }
+    buffer: [U8] = []
+    buffer.reserve(16384)
+    for i = 0..16384 {
+        buffer.append(0)
+    }
+    Ok(TerminalSession {
+        screen: screen
+        folder: folder.clone()
+        process: Some(SessionProcess { handle: raw })
+        buffer: buffer
+    })
+}
+
+TerminalSession {
+    running = process {
+        Some(_) true
+        None false
+    }
+
+    close {
+        process = None
+        pending = []
+        sent = 0
+    }
+
+    resize(columns: I64, rows: I64, width: I64, height: I64) -> Result {
+        cols = bound(columns, 1, 4096)
+        lines = bound(rows, 1, 4096)
+        pixels_x = bound(width, 0, 65535)
+        pixels_y = bound(height, 0, 65535)
+        process {
+            Some(active) {
+                if terminal_pty_resize(active.handle, I32(cols), I32(lines), I32(pixels_x), I32(pixels_y)) != 0 {
+                    reason: Text = terminal_pty_error()
+                    return Err("cannot resize the terminal: {reason}")
+                }
+            }
+            None {}
+        }
+        if cols != screen.columns or lines != screen.height {
+            screen.resize(cols, lines)
+        }
+        screen.pixel_width = pixels_x
+        screen.pixel_height = pixels_y
+        Ok
+    }
+
+    send(bytes: [U8]) -> Result {
+        if bytes.is_empty {
+            return Ok
+        }
+        if not running or eof {
+            return Err("the terminal input is closed")
+        }
+        queue(bytes)?
+        screen.offset = 0
+        Ok
+    }
+
+    queue(bytes: [U8]) -> Result {
+        if bytes.is_empty {
+            return Ok
+        }
+        if bytes.count + pending.count - sent > 1048576 {
+            return Err("the terminal input queue is full")
+        }
+        if sent > 0 {
+            pending = pending.slice(sent, pending.count - 1).clone()
+            sent = 0
+        }
+        for byte in bytes {
+            pending.append(byte)
+        }
+        Ok
+    }
+
+    key(name: Text, mods: Modifiers) -> Result {
+        bytes = screen.key(name, mods)
+        send(bytes)
+    }
+
+    paste(text: Text) -> Result {
+        bytes = screen.paste(text)
+        send(bytes)
+    }
+
+    interrupt -> Result = send([U8(3)])
+
+    print_output(text: Text) {
+        screen.feed_kept(text.bytes)
+    }
+
+    poll(milliseconds: I32) -> Result<Bool> {
+        active = process.clone() else {
+            return Ok(false)
+        }
+        changed = false
+        if not eof {
+            if sent < pending.count {
+                n = terminal_pty_write(active.handle, pending, sent)
+                if n == -1 {
+                    reason: Text = terminal_pty_error()
+                    return Err("cannot write to the terminal: {reason}")
+                }
+                if n == -2 {
+                    // Drain any final output before looking for the exit status.
+                    pending = []
+                    sent = 0
+                } else {
+                    sent += n
+                    if sent == pending.count {
+                        pending = []
+                        sent = 0
+                    }
+                }
+            }
+
+            wait = I32(bound(I64(milliseconds), 0, 1000))
+            for i = 0..16 {
+                count = terminal_pty_read(active.handle, buffer, wait)
+                if count == -2 {
+                    break
+                }
+                if count < 0 {
+                    reason: Text = terminal_pty_error()
+                    return Err("cannot read the terminal: {reason}")
+                }
+                if count == 0 {
+                    eof = true
+                    break
+                }
+                data = buffer.slice(0, count - 1).clone()
+                reply = screen.feed(data)
+                queue(reply)?
+                if screen.copied != None {
+                    copied = screen.copied.clone()
+                }
+                changed = true
+                wait = 0
+            }
+        }
+        if eof {
+            status = terminal_pty_status(active.handle)
+            if status == -1 {
+                reason: Text = terminal_pty_error()
+                return Err("cannot wait for the terminal: {reason}")
+            }
+            if status >= 0 {
+                ended = if status < 256 {
+                    Some(TerminalExit.Code(status))
+                } else {
+                    Some(TerminalExit.Signal(status - 256))
+                }
+                close()
+                changed = true
+            }
+        }
+        Ok(changed)
+    }
+}

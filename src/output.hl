@@ -1,0 +1,37 @@
+Terminal {
+    stored_rows = if alternate {
+        height
+    } else {
+        history.count + height
+    }
+
+    viewport_start = stored_rows - height - offset
+
+    lines {
+        result: [Text] = []
+        combined = ""
+        for i = 0..stored_rows {
+            if not alternate and i < history.count {
+                combined += history[i].text_range(0, columns, not history[i].wrapped)
+                if history[i].wrapped {
+                    continue
+                }
+            } else {
+                y = i - (stored_rows - height)
+                combined += grid.rows[y].text_range(0, columns, not grid.rows[y].wrapped)
+                if grid.rows[y].wrapped {
+                    continue
+                }
+            }
+            result.append(combined)
+            combined = ""
+        }
+        if not combined.is_empty {
+            result.append(combined)
+        }
+        while not result.is_empty and result[result.count - 1].is_empty {
+            result.remove(result.count - 1)
+        }
+        result
+    }
+}

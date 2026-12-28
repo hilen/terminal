@@ -1,0 +1,143 @@
+import std.text
+
+TerminalPalette {
+    foreground: I64 = 0xd8d8d8
+    background: I64 = 0x181818
+    cursor: I64 = 0xd8d8d8
+    selection: I64 = 0x364b69
+    selected_text: I64? = None
+    ansi: [I64] = [
+        0x000000 0xcd0000 0x00cd00 0xcdcd00 0x0000ee 0xcd00cd 0x00cdcd 0xe5e5e5
+        0x7f7f7f 0xff0000 0x00ff00 0xffff00 0x5c5cff 0xff00ff 0x00ffff 0xffffff
+    ]
+}
+
+TerminalPalette {
+    color(value: I64, fallback: I64) {
+        if value < 0 {
+            return fallback
+        }
+        if value >= 0x1000000 {
+            return value % 0x1000000
+        }
+        if value < ansi.count {
+            return ansi[value]
+        }
+        if value < 16 {
+            return fallback
+        }
+        if value >= 232 {
+            gray = 8 + (value - 232) * 10
+            return gray * 0x010101
+        }
+        index = value - 16
+        cube_color(index / 36) * 0x10000 + cube_color(index / 6 % 6) * 0x100 + cube_color(index % 6)
+    }
+}
+
+cube_color(level: I64) = if level == 0 {
+    0
+} else {
+    55 + level * 40
+}
+
+PaintCell {
+    point: GridPoint
+    columns: I64
+    text: Text
+    foreground: I64
+    background: I64
+    bold: Bool
+    italic: Bool
+    underline: Bool
+    strike: Bool
+    blink: Bool
+}
+
+TerminalFrame {
+    cells: [PaintCell]
+    cursor: GridPoint?
+    cursor_shape: I64
+    cursor_color: I64
+    background: I64
+}
+
+GridRange {
+    static between(first: GridPoint, last: GridPoint) {
+        if first.row > last.row or (first.row == last.row and first.column > last.column) {
+            return GridRange { first: last.clone() last: first.clone() }
+        }
+        GridRange { first: first.clone() last: last.clone() }
+    }
+
+    touches(column: I64, row: I64, width: I64) {
+        contains(column, row) or (width == 2 and contains(column + 1, row))
+    }
+}
+
+Terminal {
+    frame(palette: TerminalPalette, selection: GridRange?, hovered: FileLocation?) -> TerminalFrame {
+        result: [PaintCell] = []
+        frame_background = palette.background
+        if reverse {
+            frame_background = palette.foreground
+        }
+        for y = 0..height {
+            for x = 0..columns {
+                value = cell(x, y)
+                if value.width == 0 {
+                    continue
+                }
+                picked = selection {
+                    Some(span) span.touches(x, y, value.width)
+                    None false
+                }
+                linked = hovered {
+                    Some(link) link.range.touches(x, y, value.width)
+                    None false
+                }
+                fg = palette.color(value.style.fg, palette.foreground)
+                bg = palette.color(value.style.bg, palette.background)
+                if value.style.inverse != reverse {
+                    swap = fg
+                    fg = bg
+                    bg = swap
+                }
+                if picked {
+                    bg = palette.selection
+                    fg = palette.selected_text.value_or(fg)
+                } else if value.style.dim {
+                    fg = blend_terminal_ink(fg, bg)
+                }
+                result.append(PaintCell {
+                    point: GridPoint { column: x row: y }
+                    columns: value.width
+                    text: if value.style.hidden or value.text == "\t" {
+                        " "
+                    } else {
+                        value.text.clone()
+                    }
+                    foreground: fg
+                    background: bg
+                    bold: value.style.bold
+                    italic: value.style.italic
+                    underline: not value.style.hidden and (value.style.underline or linked)
+                    strike: not value.style.hidden and value.style.strike
+                    blink: value.style.blink
+                })
+            }
+        }
+        caret: GridPoint? = None
+        if visible and offset == 0 {
+            caret = Some(GridPoint { column: grid.x row: grid.y })
+        }
+        TerminalFrame { cells: result cursor: caret cursor_shape: shape cursor_color: palette.cursor background: frame_background }
+    }
+}
+
+blend_terminal_ink(fg: I64, bg: I64) {
+    red = (fg / 65536 + bg / 65536) / 2
+    green = (fg / 256 % 256 + bg / 256 % 256) / 2
+    blue = (fg % 256 + bg % 256) / 2
+    red * 65536 + green * 256 + blue
+}

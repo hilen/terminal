@@ -1,0 +1,131 @@
+import std.text
+
+GridPoint {
+    column: I64
+    row: I64
+}
+
+GridRange {
+    first: GridPoint
+    last: GridPoint
+}
+
+GridRange {
+    contains(column: I64, row: I64) {
+        first.row <= row <= last.row and
+            (row != first.row or column >= first.column) and
+            (row != last.row or column <= last.column)
+    }
+}
+
+FileLocation {
+    path: Text
+    line: I64
+    column: I64? = None
+    range: GridRange
+}
+
+location_digits(text: Text) {
+    if text.is_empty {
+        return false
+    }
+    for byte in text.bytes {
+        if byte < 48 or byte > 57 {
+            return false
+        }
+    }
+    true
+}
+
+file_location(token: Text, range: GridRange) -> FileLocation? {
+    pieces = token.split(":")
+    if pieces.count < 2 or not location_digits(pieces[pieces.count - 1]) {
+        return None
+    }
+    last: I64 = pieces[pieces.count - 1].number<I64>() else {
+        return None
+    }
+    pieces.remove(pieces.count - 1)
+    line = last
+    column: I64? = None
+    if pieces.count > 1 and location_digits(pieces[pieces.count - 1]) {
+        number: I64 = pieces[pieces.count - 1].number<I64>() else {
+            return None
+        }
+        line = number
+        column = Some(last)
+        pieces.remove(pieces.count - 1)
+    }
+    path = pieces.join(":")
+    if line <= 0 or last <= 0 or path.contains("://") or (not path.contains("/") and not path.contains(".")) {
+        return None
+    }
+    Some(FileLocation { path: path line: line column: column range: range.clone() })
+}
+
+location_boundary(text: Text) = not text.is_empty and (text.is_whitespace or "()[]<>\"'`,;".contains(text))
+
+Terminal {
+    stored_cell(index: I64) {
+        row = index / columns
+        column = index % columns
+        if row < stored_rows - height {
+            return history[row].cells[column].clone()
+        }
+        grid.rows[row - (stored_rows - height)].cells[column].clone()
+    }
+
+    stored_wrap(row: I64) {
+        if row < stored_rows - height {
+            return history[row].wrapped
+        }
+        grid.rows[row - (stored_rows - height)].wrapped
+    }
+
+    location_at(column: I64, row: I64) -> FileLocation? {
+        if column < 0 or column >= columns or row < 0 or row >= height {
+            return None
+        }
+        point = (viewport_start + row) * columns + column
+        if location_boundary(stored_cell(point).text) {
+            return None
+        }
+        start = point
+        end = point
+        while start > 0 and point - start < 4096 {
+            if (start % columns == 0 and not stored_wrap(start / columns - 1)) or location_boundary(stored_cell(start - 1).text) {
+                break
+            }
+            start--
+        }
+        while end + 1 < stored_rows * columns and end - start < 4096 {
+            if ((end + 1) % columns == 0 and not stored_wrap(end / columns)) or location_boundary(stored_cell(end + 1).text) {
+                break
+            }
+            end++
+        }
+        if point - start == 4096 or end - start == 4096 {
+            return None
+        }
+        while end >= point {
+            tail = stored_cell(end).text
+            if tail != ":" and tail != "." {
+                break
+            }
+            end--
+        }
+        if point > end {
+            return None
+        }
+        token = ""
+        for i = start..=end {
+            token += stored_cell(i).text
+        }
+        view = viewport_start
+        range = GridRange {
+            first: GridPoint { column: start % columns row: start / columns - view }
+            last: GridPoint { column: end % columns row: end / columns - view }
+        }
+        file_location(token, range)
+    }
+}

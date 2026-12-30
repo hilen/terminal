@@ -24,9 +24,9 @@ TerminalView {
         }
         if location != hovered {
             interaction.hover.set_cursor(if location == None {
-                Cursor.TextBeam
-            } else {
-                Cursor.Hand
+                    Cursor.TextBeam
+                } else {
+                    Cursor.Hand
             })
             hovered = location
             needs_paint = true

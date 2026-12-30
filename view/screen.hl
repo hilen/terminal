@@ -14,7 +14,7 @@ TerminalViewStyle {
     light: TerminalPalette = TerminalPalette {
         foreground: 0x242424 background: 0xf6f6f6 cursor: 0x242424 selection: 0xc7ddfc
         ansi: [0x242424 0xa62323 0x297329 0x796000 0x253eb3 0x942389 0x006970 0x666666
-               0x595959 0xc03030 0x387a38 0x886800 0x4054cc 0xa03b9a 0x007980 0x242424]
+            0x595959 0xc03030 0x387a38 0x886800 0x4054cc 0xa03b9a 0x007980 0x242424]
     }
 }
 
@@ -196,6 +196,15 @@ TerminalView {
         needs_paint = true
     }
 
+    receive_output(bytes: [U8], kept: Bool) -> Result {
+        session {
+            Some(active) { active.receive_output(bytes, kept)? }
+            None { return Ok }
+        }
+        needs_paint = true
+        Ok
+    }
+
     update {
         session {
             Some(active) {
@@ -304,8 +313,8 @@ TerminalView {
                     weight = 700
                 }
                 fonts.append(FontRun {
-                    start: start end: end shared_font: font weight: weight
-                    underline: cell.underline struck: cell.strike
+                        start: start end: end shared_font: font weight: weight
+                        underline: cell.underline struck: cell.strike
                 })
             }
         }

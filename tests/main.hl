@@ -25,3 +25,42 @@ test wheel_and_selection {
     t.feed_kept("{e}[?1049l".bytes)
     expect(t.cell(0, 0).text == "o")
 }
+import std.thread
+
+test a_remote_terminal_sends_input_and_only_answers_live_queries {
+    keys: Channel<[U8]> = Channel.new
+    key_output = keys.clone()
+    dimensions: Channel<[I64]> = Channel.new
+    size_output = dimensions.clone()
+    remote = TerminalSession {
+        screen: new(8, 2)
+        remote: Some(RemoteTerminal {
+                write: {
+                    if key_output.send(a) {
+                        Ok
+                    } else {
+                        Err("input closed")
+                    }
+                }
+                size_changed: { cols, rows in
+                    if size_output.send([cols rows]) {
+                        Ok
+                    } else {
+                        Err("size channel closed")
+                    }
+                }
+        })
+    }
+    expect(remote.running)
+    remote.resize(10, 3, 80, 48)?
+    expect(dimensions.try_receive == Some([10 3]))
+    remote.send("a".bytes)?
+    expect(keys.try_receive == Some("a".bytes))
+    esc = letter(27)
+    remote.receive_output("{esc}[6n".bytes, true)?
+    expect(keys.try_receive.is_none)
+    remote.receive_output("{esc}[6n".bytes, false)?
+    expect(keys.try_receive == Some("{esc}[1;1R".bytes))
+    remote.close()
+    expect(not remote.running and remote.send("b".bytes).is_err)
+}

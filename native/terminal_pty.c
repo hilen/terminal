@@ -233,3 +233,7 @@ int32_t terminal_pty_status(TerminalPty *pty) {
     pty->status = WIFEXITED(status) ? WEXITSTATUS(status) : 256 + WTERMSIG(status);
     return pty->status;
 }
+
+int32_t terminal_pty_pid(TerminalPty *pty) {
+    return pty->pid;
+}

@@ -12,3 +12,4 @@ int64_t terminal_pty_read(TerminalPty *, uint8_t *, size_t, int32_t);
 int64_t terminal_pty_write(TerminalPty *, const uint8_t *, size_t, int64_t);
 int32_t terminal_pty_resize(TerminalPty *, int32_t, int32_t, int32_t, int32_t);
 int32_t terminal_pty_status(TerminalPty *);
+int32_t terminal_pty_pid(TerminalPty *);

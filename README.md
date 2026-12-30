@@ -25,6 +25,10 @@ together to start a new line at the left edge.
 `key`, `paste`, and `interrupt` queue input. `resize` updates the screen and
 the child's terminal size. `close` closes the terminal and stops its child.
 
+For a remote session, set `TerminalSession.remote` with callbacks for input
+and resize. Deliver output with `receive_output`. Set `kept` for replayed
+output so the terminal does not answer old queries.
+
 ## Screens and views
 
 `terminal.new(columns, rows)` creates a screen for an existing stream.

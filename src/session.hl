@@ -1,11 +1,9 @@
-import std.system
-import std.terminal
-import std.text
+import std { system terminal text }
 
 import C <terminal_pty.h> {
     PtyProcess = TerminalPty *
 
-    terminal_pty_launch(master: I32, slave: I32, folder: Text, arguments: [U8], paths: [U8], columns: I32, rows: I32) -> PtyProcess?
+        terminal_pty_launch(master: I32, slave: I32, folder: Text, arguments: [U8], paths: [U8], columns: I32, rows: I32) -> PtyProcess?
     terminal_pty_retain PtyProcess
     terminal_pty_drop PtyProcess
     terminal_pty_error -> CText
@@ -13,6 +11,7 @@ import C <terminal_pty.h> {
     terminal_pty_write(pty: PtyProcess, bytes: [U8], offset: I64) -> I64
     terminal_pty_resize(pty: PtyProcess, columns: I32, rows: I32, width: I32, height: I32) -> I32
     terminal_pty_status(pty: PtyProcess) -> I32
+    terminal_pty_pid(pty: PtyProcess) -> I32
 }
 
 SessionProcess {
@@ -21,6 +20,7 @@ SessionProcess {
 
 SessionProcess {
     clone { terminal_pty_retain(handle) }
+
     drop { terminal_pty_drop(handle) }
 }
 
@@ -29,12 +29,20 @@ TerminalExit {
     Signal(I32)
 }
 
+RemoteTerminal {
+    write: [U8] -> Result
+    size_changed: (I64, I64) -> Result
+}
+
 TerminalSession {
     screen: Terminal
     folder: Text
     ended: TerminalExit? = None
     copied: Text? = None
     process: SessionProcess?
+    remote: RemoteTerminal?
+    relay_output: Bool
+    output: [U8]
     buffer: [U8]
     pending: [U8] = []
     sent: I64 = 0
@@ -99,21 +107,30 @@ run_terminal(folder: Text, command: [Text], columns: I64, rows: I64) -> Result<T
         buffer.append(0)
     }
     Ok(TerminalSession {
-        screen: screen
-        folder: folder.clone()
-        process: Some(SessionProcess { handle: raw })
-        buffer: buffer
+            screen: screen
+            folder: folder.clone()
+            process: Some(SessionProcess { handle: raw })
+            buffer: buffer
     })
 }
 
 TerminalSession {
-    running = process {
-        Some(_) true
-        None false
+    running = process.is_some or remote.is_some
+
+    child_pid -> I32? = process {
+        Some(active) Some(terminal_pty_pid(active.handle))
+        None None
+    }
+
+    drain_output {
+        bytes = output.clone()
+        output = []
+        bytes
     }
 
     close {
         process = None
+        remote = None
         pending = []
         sent = 0
     }
@@ -134,6 +151,9 @@ TerminalSession {
         }
         if cols != screen.columns or lines != screen.height {
             screen.resize(cols, lines)
+            if remote.clone() is Some(link) {
+                link.size_changed(cols, lines)?
+            }
         }
         screen.pixel_width = pixels_x
         screen.pixel_height = pixels_y
@@ -147,7 +167,10 @@ TerminalSession {
         if not running or eof {
             return Err("the terminal input is closed")
         }
-        queue(bytes)?
+        remote.clone() {
+            Some(link) { link.write(bytes)? }
+            None { queue(bytes)? }
+        }
         screen.offset = 0
         Ok
     }
@@ -183,6 +206,21 @@ TerminalSession {
 
     print_output(text: Text) {
         screen.feed_kept(text.bytes)
+    }
+
+    receive_output(bytes: [U8], kept: Bool) -> Result {
+        if kept {
+            screen.feed_kept(bytes)
+        } else {
+            reply = screen.feed(bytes)
+            if not reply.is_empty and running {
+                send(reply)?
+            }
+            if screen.copied != None {
+                copied = screen.copied.clone()
+            }
+        }
+        Ok
     }
 
     poll(milliseconds: I32) -> Result<Bool> {
@@ -225,10 +263,16 @@ TerminalSession {
                     break
                 }
                 data = buffer.slice(0, count - 1).clone()
-                reply = screen.feed(data)
-                queue(reply)?
-                if screen.copied != None {
-                    copied = screen.copied.clone()
+                if relay_output {
+                    for byte in data {
+                        output.append(byte)
+                    }
+                } else {
+                    reply = screen.feed(data)
+                    queue(reply)?
+                    if screen.copied != None {
+                        copied = screen.copied.clone()
+                    }
                 }
                 changed = true
                 wait = 0

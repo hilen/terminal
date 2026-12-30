@@ -1,5 +1,4 @@
-import std.file
-import std.text
+import std { file text }
 
 test vim_insert {
     t = new(60, 12)

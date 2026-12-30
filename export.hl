@@ -6,6 +6,7 @@ Cell
 Style
 Modifiers
 TerminalSession
+RemoteTerminal
 TerminalExit
 start_shell
 run_terminal

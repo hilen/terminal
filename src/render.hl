@@ -110,20 +110,20 @@ Terminal {
                     fg = blend_terminal_ink(fg, bg)
                 }
                 result.append(PaintCell {
-                    point: GridPoint { column: x row: y }
-                    columns: value.width
-                    text: if value.style.hidden or value.text == "\t" {
-                        " "
-                    } else {
-                        value.text.clone()
-                    }
-                    foreground: fg
-                    background: bg
-                    bold: value.style.bold
-                    italic: value.style.italic
-                    underline: not value.style.hidden and (value.style.underline or linked)
-                    strike: not value.style.hidden and value.style.strike
-                    blink: value.style.blink
+                        point: GridPoint { column: x row: y }
+                        columns: value.width
+                        text: if value.style.hidden or value.text == "\t" {
+                            " "
+                        } else {
+                            value.text.clone()
+                        }
+                        foreground: fg
+                        background: bg
+                        bold: value.style.bold
+                        italic: value.style.italic
+                        underline: not value.style.hidden and (value.style.underline or linked)
+                        strike: not value.style.hidden and value.style.strike
+                        blink: value.style.blink
                 })
             }
         }

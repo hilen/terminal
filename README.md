@@ -1,8 +1,6 @@
 # Terminal
 
-A terminal emulator and local shell session for Hilen on macOS ARM64. The
-session uses `std.terminal` to open a pseudo-terminal and a C binding to give
-it to the child process.
+The terminal emulator supports local and remote sessions. The macOS runtime opens the pseudo-terminal and starts the child process for a local session.
 
 Use the `terminal` package at the repository root to own a session or feed
 an existing stream into a screen. Use the `terminal_view` package in

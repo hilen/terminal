@@ -1,5 +1,4 @@
-import std.time
-import C <unistd.h> { usleep U32 -> I32 }
+import std { thread time }
 
 wait_for_terminal(session: TerminalSession, marker: Text) -> Result {
     deadline = clock() + 3
@@ -8,7 +7,7 @@ wait_for_terminal(session: TerminalSession, marker: Text) -> Result {
         if not session.running or (not marker.is_empty and session.screen.lines.join("\n").contains(marker)) {
             return Ok
         }
-        usleep(5000)
+        sleep(0.005).join
     }
     Err("timed out waiting for terminal output")
 }

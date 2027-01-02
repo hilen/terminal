@@ -2,4 +2,4 @@
 name = "reader"
 
 [dependencies]
-terminal = { path = ".." }
+terminal = "0.1.0"

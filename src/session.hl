@@ -1,17 +1,17 @@
 import std { system terminal text }
 
-import C <terminal_pty.h> {
+import C <hilen_machine.h> {
     PtyProcess = TerminalPty *
 
-        terminal_pty_launch(master: I32, slave: I32, folder: Text, arguments: [U8], paths: [U8], columns: I32, rows: I32) -> PtyProcess?
-    terminal_pty_retain PtyProcess
-    terminal_pty_drop PtyProcess
-    terminal_pty_error -> CText
-    terminal_pty_read(pty: PtyProcess, mut buffer: [U8], wait: I32) -> I64
-    terminal_pty_write(pty: PtyProcess, bytes: [U8], offset: I64) -> I64
-    terminal_pty_resize(pty: PtyProcess, columns: I32, rows: I32, width: I32, height: I32) -> I32
-    terminal_pty_status(pty: PtyProcess) -> I32
-    terminal_pty_pid(pty: PtyProcess) -> I32
+    hl_pty_child_launch(master: I32, slave: I32, folder: Text, arguments: [U8], paths: [U8], columns: I32, rows: I32) -> PtyProcess?
+    hl_pty_child_retain PtyProcess
+    hl_pty_child_drop PtyProcess
+    hl_pty_child_error -> CText
+    hl_pty_child_read(pty: PtyProcess, mut buffer: [U8], wait: I32) -> I64
+    hl_pty_child_write(pty: PtyProcess, bytes: [U8], offset: I64) -> I64
+    hl_pty_child_resize(pty: PtyProcess, columns: I32, rows: I32, width: I32, height: I32) -> I32
+    hl_pty_child_status(pty: PtyProcess) -> I32
+    hl_pty_child_pid(pty: PtyProcess) -> I32
 }
 
 SessionProcess {
@@ -19,9 +19,9 @@ SessionProcess {
 }
 
 SessionProcess {
-    clone { terminal_pty_retain(handle) }
+    clone { hl_pty_child_retain(handle) }
 
-    drop { terminal_pty_drop(handle) }
+    drop { hl_pty_child_drop(handle) }
 }
 
 TerminalExit {
@@ -97,8 +97,8 @@ run_terminal(folder: Text, command: [Text], columns: I64, rows: I64) -> Result<T
     candidates = terminal_arguments(paths)?
     screen = new(columns, rows)
     pty = open_pty?
-    raw = terminal_pty_launch(pty.master, pty.slave, folder, arguments, candidates, I32(screen.columns), I32(screen.height)) else {
-        reason: Text = terminal_pty_error()
+    raw = hl_pty_child_launch(pty.master, pty.slave, folder, arguments, candidates, I32(screen.columns), I32(screen.height)) else {
+        reason: Text = hl_pty_child_error()
         return Err("cannot run {program} in {folder}: {reason}")
     }
     buffer: [U8] = []
@@ -118,7 +118,7 @@ TerminalSession {
     running = process.is_some or remote.is_some
 
     child_pid -> I32? = process {
-        Some(active) Some(terminal_pty_pid(active.handle))
+        Some(active) Some(hl_pty_child_pid(active.handle))
         None None
     }
 
@@ -142,8 +142,8 @@ TerminalSession {
         pixels_y = bound(height, 0, 65535)
         process {
             Some(active) {
-                if terminal_pty_resize(active.handle, I32(cols), I32(lines), I32(pixels_x), I32(pixels_y)) != 0 {
-                    reason: Text = terminal_pty_error()
+                if hl_pty_child_resize(active.handle, I32(cols), I32(lines), I32(pixels_x), I32(pixels_y)) != 0 {
+                    reason: Text = hl_pty_child_error()
                     return Err("cannot resize the terminal: {reason}")
                 }
             }
@@ -230,9 +230,9 @@ TerminalSession {
         changed = false
         if not eof {
             if sent < pending.count {
-                n = terminal_pty_write(active.handle, pending, sent)
+                n = hl_pty_child_write(active.handle, pending, sent)
                 if n == -1 {
-                    reason: Text = terminal_pty_error()
+                    reason: Text = hl_pty_child_error()
                     return Err("cannot write to the terminal: {reason}")
                 }
                 if n == -2 {
@@ -250,12 +250,12 @@ TerminalSession {
 
             wait = I32(bound(I64(milliseconds), 0, 1000))
             for i = 0..16 {
-                count = terminal_pty_read(active.handle, buffer, wait)
+                count = hl_pty_child_read(active.handle, buffer, wait)
                 if count == -2 {
                     break
                 }
                 if count < 0 {
-                    reason: Text = terminal_pty_error()
+                    reason: Text = hl_pty_child_error()
                     return Err("cannot read the terminal: {reason}")
                 }
                 if count == 0 {
@@ -279,9 +279,9 @@ TerminalSession {
             }
         }
         if eof {
-            status = terminal_pty_status(active.handle)
+            status = hl_pty_child_status(active.handle)
             if status == -1 {
-                reason: Text = terminal_pty_error()
+                reason: Text = hl_pty_child_error()
                 return Err("cannot wait for the terminal: {reason}")
             }
             if status >= 0 {

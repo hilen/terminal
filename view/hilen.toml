@@ -1,9 +1,30 @@
 [package]
 name = "terminal_view"
 version = "0.1.0"
-platforms = ["macos"]
 
 [dependencies]
-terminal = { path = ".." }
-ui = { path = "../../ui" }
-gm = { path = "../../gm" }
+terminal = "0.1.0"
+ui = "0.2.3"
+clipboard = "0.1.2"
+gm = "0.2.4"
+window = "0.3.3"
+gpu = "0.3.3"
+typeset = "0.1.1"
+images = "0.1.1"
+markdown = "0.1.2"
+syntax = "0.1.2"
+video = "0.1.1"
+crypto = "1.1.6"
+regex = "0.1.5"
+editor = "0.1.0"
+latex = "0.1.0"
+diff = "0.1.3"
+draw = "0.1.0"
+formula = "0.1.0"
+scene = "0.1.0"
+camera = "0.1.0"
+web = "1.4.8"
+tls = "1.2.6"
+playback = "0.1.0"
+painter = "0.1.0"
+movie = "0.1.0"

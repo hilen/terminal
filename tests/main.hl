@@ -1,4 +1,15 @@
 import std.text
+import std.time
+
+test child_session_from_library {
+    session = run_terminal("/private/tmp", ["/bin/echo" "ready"], 40, 8)?
+    deadline = clock() + 3
+    while session.running and clock() < deadline {
+        session.poll(10)?;
+    }
+    expect(session.ended == Some(TerminalExit.Code(0)))
+    expect(session.screen.line(0) == "ready")
+}
 
 test detached_session {
     screen = terminal.new(80, 24)
